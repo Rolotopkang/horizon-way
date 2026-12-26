@@ -25,11 +25,26 @@ class Body {
     for (let q = 0; q < 2; q++) { const o = P.map((p) => p.slice()); for (let i = 1; i < P.length - 1; i++) { const v = o[i][2], k = Math.max(0, 1 - Math.abs(v - 1) / .35, .8 * (1 - Math.abs(v - 4) / .2), 1 - Math.abs(v - 5) / .25); if (k <= 0) continue; P[i][0] = lerp(o[i][0], (o[i - 1][0] + o[i + 1][0]) / 2, k * .8); P[i][1] = lerp(o[i][1], (o[i - 1][1] + o[i + 1][1]) / 2, k * .8); } }
     P.sill = s; P.T = T; P.w = w; return P;
   }
-  bend(x, y, d) { const S = this.S, L = this.s.L, u = Math.min(1.05, Math.abs(x) / this.hw); let z = d - this.z0; const ff = 1 - smooth(0, Math.min(.85, S.fo - .05), d), fr = 1 - smooth(0, Math.min(.75, L - this.ar - .05), L - d); z += S.kf * Math.pow(u, 2.5) * ff; z -= S.kr * Math.pow(u, 2.8) * fr; const e = 1 - smooth(0, .34, d), Tn = this.top(0); z += e * (S.box ? .02 : .13) * Math.pow(Math.max(0, (y - Tn * .62) / (Tn * .42)), 2); z += e * .05 * Math.pow(Math.max(0, (Tn * .42 - y) / (Tn * .3)), 2); const er = 1 - smooth(0, .3, L - d), Tr = this.top(L); z -= er * (S.box ? .0 : .10) * Math.pow(Math.max(0, (Tr * .66 - y) / (Tr * .5)), 2); return z; }
-  pt(p, d, out) { const L = this.s.L, r0 = this.S.box ? .07 : .13, P = this._r; let [x, y] = p; for (const t of [d / r0, (L - d) / (r0 * .7)]) if (t < 1) { const e = r0 * .5 * (1 - Math.sqrt(Math.max(0, 1 - (1 - t) ** 2))); x -= e * (x / P.w); y += e * lerp(.8, -.55, (y - P.sill) / (P.T - P.sill)); } out[0] = x; out[1] = y; out[2] = this.bend(x, y, d); return out; }
+  bend(x, y, d) { const S = this.S, L = this.s.L, u = Math.min(1.05, Math.abs(x) / this.hw); let z = d - this.z0; const ff = 1 - smooth(0, Math.min(.85, S.fo - .05), d), fr = 1 - smooth(0, Math.min(.75, L - this.ar - .05), L - d); z += S.kf * Math.pow(u, 2.5) * ff; z -= S.kr * Math.pow(u, 2.8) * fr; const e = 1 - smooth(0, .34, d), Tn = this.top(0); z += e * (S.box ? .02 : .13) * Math.pow(Math.max(0, (y - Tn * .62) / (Tn * .42)), 2); z += e * .05 * Math.pow(Math.max(0, (Tn * .42 - y) / (Tn * .3)), 2); const er = 1 - smooth(0, .3, L - d), Tr = this.top(L); z -= er * (S.box ? .0 : .10) * Math.pow(Math.max(0, (Tr * .66 - y) / (Tr * .5)), 2); 
+    if (S.wing === 1 && er > .001) {
+      const gate = (y - this.sill(L)) / (this.top(L - .05) - this.sill(L));
+      z += er * (.013 * Math.exp(-(((gate-.86)/.055)**2)) - .021 * Math.exp(-(((gate-.58)/.062)**2))
+        + .031 * Math.exp(-(((gate-.34)/.115)**2)) * smooth(.25,.48,u));
+    }
+    return z; }
+  pt(p, d, out) { const L = this.s.L, r0 = this.S.box ? .07 : .13, P = this._r; let [x, y] = p; for (const t of [d / r0, (L - d) / (r0 * .7)]) if (t < 1) { const e = r0 * .5 * (1 - Math.sqrt(Math.max(0, 1 - (1 - t) ** 2))); x -= e * (x / P.w); y += e * lerp(.8, -.55, (y - P.sill) / (P.T - P.sill)); } 
+    if (p[2] >= 5 && d < this.cowl && !this.S.box) {
+      const v = d / this.cowl, dx = (x / this.hw - (.34 + v*.21)) / .101;
+      y += .016 * Math.exp(-dx*dx) * smooth(.10,.36,v) * smooth(1.,.79,v);
+    }
+    if (p[2] > 1.5 && p[2] < 4. && !this.S.box) {
+      const dy = (p[2] - 3.55) / .17;
+      x += .007 * Math.exp(-dy*dy) * smooth(.28,1.,d) * smooth(L-.2,L-.77,d);
+    }
+    out[0] = x; out[1] = y; out[2] = this.bend(x, y, d); return out; }
   sideX(d, y) { const P = this.ring(d); let best = this.hw * .9; for (let i = 3; i < P.length - 1; i++) { if (P[i][2] > 4.6) break; if ((P[i][1] <= y && P[i + 1][1] >= y)) { const t = (y - P[i][1]) / (P[i + 1][1] - P[i][1] || 1); return lerp(P[i][0], P[i + 1][0], t); } } return y < P.sill ? P[3][0] : best; }
   build(step = 1) {
-    const L = this.s.L, r0 = this.S.box ? .07 : .13, D = []; for (let i = 0; i <= 5; i++) D.push(r0 * (1 - Math.cos(i / 5 * Math.PI / 2))); const n = Math.round(62 / step); for (let i = 1; i < n; i++) D.push(r0 + (L - r0 * 1.7) * i / n); for (const k of [this.cowl, this.roofF, this.roofR, this.deck]) for (const o of [-.03, .03]) if (k + o < L - r0) D.push(k + o); const r1 = r0 * .7; for (let i = 5; i >= 0; i--) D.push(L - r1 * (1 - Math.cos(i / 5 * Math.PI / 2))); D.sort((a, b) => a - b); const S = D.filter((v, i) => i === 0 || v - D[i - 1] > .004);
+    const L = this.s.L, r0 = this.S.box ? .07 : .13, D = []; for (let i = 0; i <= 5; i++) D.push(r0 * (1 - Math.cos(i / 5 * Math.PI / 2))); const n = Math.round((step === 1 ? 84 : 62) / step); for (let i = 1; i < n; i++) D.push(r0 + (L - r0 * 1.7) * i / n); for (const k of [this.cowl, this.roofF, this.roofR, this.deck]) for (const o of [-.03, .03]) if (k + o < L - r0) D.push(k + o); const r1 = r0 * .7; for (let i = 5; i >= 0; i--) D.push(L - r1 * (1 - Math.cos(i / 5 * Math.PI / 2))); D.sort((a, b) => a - b); const S = D.filter((v, i) => i === 0 || v - D[i - 1] > .004);
     const pos = [], q = [], idx = [], o = [0, 0, 0]; let C = 0; for (const sg of [1, -1]) { const base = pos.length / 3; S.forEach((d) => { const P = this._r = this.ring(d); C = P.length; for (const p of P) { this.pt(p, d, o); pos.push(o[0] * sg, o[1], o[2]); q.push(d, p[2]); } }); for (let i = 0; i < S.length - 1; i++) for (let c = 0; c < C - 1; c++) { const a = base + i * C + c, b = a + 1, e = a + C, f = e + 1; sg > 0 ? idx.push(a, b, e, b, f, e) : idx.push(a, e, b, b, e, f); }
       // 前后端面：向中心收拢的曲面
       for (const end of [0, 1]) { const d = end ? S[S.length - 1] : S[0], P = this._r = this.ring(d), i0 = 3, i1 = P.findIndex((p) => p[2] >= 5), M = 9, b0 = pos.length / 3; const topY = (x) => { for (let i = i1; i < P.length - 1; i++) if (P[i][0] >= x && P[i + 1][0] <= x) { const t = (P[i][0] - x) / (P[i][0] - P[i + 1][0] || 1); return lerp(P[i][1], P[i + 1][1], t); } return P[P.length - 1][1]; }; for (let j = i0; j <= i1; j++) for (let k = 0; k <= M; k++) { const t = 1 - k / M, f = (j - i0) / (i1 - i0), x = P[j][0] * t, y = P[j][1] + (topY(P[i1][0] * t) - P[i1][1]) * f; this.pt([x, y, 0], d, o); pos.push(o[0] * sg, o[1], o[2]); q.push(d, P[j][2]); } for (let j = 0; j < i1 - i0; j++) for (let k = 0; k < M; k++) { const a = b0 + j * (M + 1) + k, b = a + 1, e = a + M + 1, f = e + 1; (sg > 0) === !end ? idx.push(a, b, e, b, f, e) : idx.push(a, e, b, b, e, f); } } }
@@ -39,6 +54,89 @@ class Body {
     g.computeVertexNormals(); const p = g.attributes.position.array, n = g.attributes.normal.array, m = new Map(); for (let i = 0; i < p.length; i += 3) { const k = Math.round(p[i] * 2000) + ',' + Math.round(p[i + 1] * 2000) + ',' + Math.round(p[i + 2] * 2000); let a = m.get(k); if (!a) m.set(k, a = [0, 0, 0, []]); a[0] += n[i]; a[1] += n[i + 1]; a[2] += n[i + 2]; a[3].push(i); } for (const a of m.values()) { const l = Math.hypot(a[0], a[1], a[2]) || 1; for (const i of a[3]) { n[i] = a[0] / l; n[i + 1] = a[1] / l; n[i + 2] = a[2] / l; } }
   }
 }
+import { HALF, SIZE } from '../world/layout.js';
+import { TREE } from '../world/vegetation.js';
+function makeHorizon() {
+  const n = 384, tau = 2 * Math.PI, bytes = new Uint8Array(n * 4);
+  const tex = new THREE.DataTexture(bytes, n, 1);
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  const cos = Float32Array.from({ length: n }, (_, i) => Math.cos(i * tau / n));
+  const sin = Float32Array.from({ length: n }, (_, i) => Math.sin(i * tau / n));
+  const elevation = (h, d) => Math.round(255 * Math.max(h, 0) / Math.sqrt(h * h + d * d));
+  const seen = new Set();
+  let px = Infinity, py = 0, pz = 0, ground;
+  function update(x, y, z) {
+    if (!ground || (x - px)**2 + (y - py)**2 + (z - pz)**2 < .09) return;
+    px = x; py = y; pz = z;
+    bytes.fill(0);
+    // R = ridgeline, G = nearby roofs, BA = top and base of tree crowns.
+    for (let i = 0; i < n; i += 4) {
+      let slope = 0;
+      for (let d = 20; d < 5000; d *= 1.56) {
+        slope = Math.max(slope, (ground.terrain(x + d * cos[i], z + d * sin[i]) - y) / d);
+      }
+      bytes[i * 4] = elevation(slope, 1);
+    }
+    for (let i = 0; i < n; i += 4) {
+      for (let k = 1; k < 4; ++k) bytes[(i + k) * 4] = lerp(bytes[i * 4], bytes[((i + 4) % n) * 4], k / 4);
+    }
+    seen.clear();
+    for (let a = -64; a <= 64; a += 32) for (let b = -64; b <= 64; b += 32) {
+      const list = ground.boxesNear(x + a, z + b);
+      if (!list) continue;
+      for (const box of list) {
+        if (box.y1 < y + 1 || box.y0 > y + 2 || seen.has(box)) continue;
+        seen.add(box);
+        const dx = box.x - x, dz = box.z - z, dist = Math.hypot(dx, dz);
+        if (dist > 64 + box.r) continue;
+        const u = dx * box.ca + dz * box.sa, v = dz * box.ca - dx * box.sa;
+        const mid = Math.atan2(dz, dx) * n / tau;
+        const angle = dist <= box.r ? n / 2 : Math.asin(box.r / dist) * n / tau;
+        for (let k = Math.ceil(mid - angle); k <= mid + angle; k++) {
+          const i = (n + k) % n;
+          const du = cos[i] * box.ca + sin[i] * box.sa || 1e-7;
+          const dv = sin[i] * box.ca - cos[i] * box.sa || 1e-7;
+          const near = Math.max(.5, u / du - box.hw / Math.abs(du), v / dv - box.hd / Math.abs(dv));
+          if (near > Math.min(u / du + box.hw / Math.abs(du), v / dv + box.hd / Math.abs(dv))) continue;
+          bytes[i * 4 + 1] = Math.max(bytes[i * 4 + 1], elevation(box.y1 - y, near));
+        }
+      }
+    }
+    const { trees, treeIdx } = ground.W;
+    if (trees && treeIdx) {
+      // Same 256 m spatial grid and species order as Vegetation.cell().
+      const count = SIZE / 256;
+      for (let j = Math.floor((z + HALF - 64) / 256); j <= Math.floor((z + HALF + 64) / 256); ++j)
+        for (let i = Math.floor((x + HALF - 64) / 256); i <= Math.floor((x + HALF + 64) / 256); ++i) {
+          if (i < 0 || j < 0 || i >= count || j >= count) continue;
+          for (let t = 0; t < 3; ++t) {
+            const base = ((j * count + i) * 4 + t) * 2;
+            for (let p = treeIdx[base] * 4, end = p + treeIdx[base + 1] * 4; p < end; p += 4) {
+              const dx = trees[p] - x, dz = trees[p + 2] - z, d2 = dx * dx + dz * dz;
+              if (d2 > 4096 || d2 < .04) continue;
+              const d = Math.sqrt(d2), a = Math.atan2(dz, dx) * n / tau;
+              const h = TREE[t].h * trees[p + 3], by = trees[p + 1] - y;
+              const width = Math.atan2(TREE[t].w * .71 * trees[p + 3], d) * n / tau;
+              for (let k = Math.ceil(a - width); k <= a + width; ++k) {
+                const f = Math.sqrt(Math.max(0, 1 - ((k - a) / width) ** 2));
+                const hi = elevation(by + h * (.57 + .43 * f), d), id = ((k + n) % n) * 4;
+                if (hi <= bytes[id + 2]) continue;
+                bytes[id + 2] = hi;
+                bytes[id + 3] = elevation(by + h * (.57 - .32 * f), d);
+              }
+            }
+          }
+        }
+    }
+    tex.needsUpdate = true;
+  }
+  return { uniform: { value: tex }, terrain(g) { ground = g; }, update };
+}
+const horizon = makeHorizon();
+const profileGLSL = "\nuniform sampler2D uProfile;\nvec3 scenery(vec3 r) {\n  float az = atan(r.z, r.x) * .15915494;\n  vec4 h = textureLod(uProfile, vec2(az + .5 / 384., .5), 0.);\n  float blur = clamp(fwidth(r.y), .008, .075);\n  float ridge = smoothstep(h.r - blur, h.r + blur, r.y);\n  float roof = (1. - smoothstep(h.g - blur, h.g + blur, r.y)) * smoothstep(0., .04, h.g);\n  vec2 n = textureLod(uNoise, vec2(az * 4., r.y * .65), .8).rg;\n  float leaf = r.y + (n.y - .5) * .076;\n  float canopy = smoothstep(h.a - blur, h.a + blur, leaf)\n    * (1. - smoothstep(h.b - blur, h.b + blur, leaf)) * smoothstep(.0,.02,h.b);\n  float floorLight = smoothstep(-.5, -.01, r.y);\n  vec3 light = mix(vec3(.47,.49,.52), vec3(1.28,1.28,1.32), ridge);\n  light = mix(light, vec3(.18,.195,.22) + .31 * n.r, roof);\n  light = mix(light, vec3(.07,.12,.105) + .15 * n.g, canopy * smoothstep(.06,.42,n.r));\n  return mix(vec3(.68,.68,.72), light, floorLight);\n}\n";
+const localLight = "\n#include <lights_fragment_maps>\n#if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)\n  vec3 ray = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix);\n  vec3 bounce = scenery(ray);\n  radiance *= mix(bounce, vec3(1.), smoothstep(.16,.55,material.roughness));\n  #ifdef USE_CLEARCOAT\n    clearcoatRadiance *= bounce;\n  #endif\n#endif\n";
 const REGION = /* glsl */`
 varying vec3 vP; varying vec2 vQ; varying vec3 vN0; uniform vec4 uGH, uSG, uFYR; uniform vec4 uAxF, uAxR; uniform float uHW, uBPil, uLen, uZF, uZR, uBox;
 float sdP( vec2 p, vec2 v[ 6 ] ) { float d = dot( p - v[ 0 ], p - v[ 0 ] ), s = 1.; for ( int i = 0, j = 5; i < 6; j = i, i++ ) { vec2 e = v[ j ] - v[ i ], w = p - v[ i ]; float ee = dot( e, e ); if ( ee < 1e-8 ) continue; vec2 b = w - e * clamp( dot( w, e ) / ee, 0., 1. ); d = min( d, dot( b, b ) ); bvec3 c = bvec3( p.y >= v[ i ].y, p.y < v[ j ].y, e.x * w.y > e.y * w.x ); if ( all( c ) || all( not( c ) ) ) s *= -1.; } return s * sqrt( d ); }
@@ -49,14 +147,18 @@ vec2 glassR() { float d = vQ.x, v = vQ.y;
   return vec2( 0., -1. ); }
 `;
 const BODY_FS = REGION + HASH + /* glsl */`
-uniform vec2 uHL[ 6 ], uGR[ 6 ], uLO[ 6 ], uSI[ 6 ], uTL[ 6 ]; uniform vec3 uC, uC2; uniform float uFin, uLiv, uHead, uBrake, uRev, uWet, uDirt, uIn; uniform vec4 uDoor; uniform sampler2D uNum; uniform float uTime;
+uniform vec2 uHL[ 6 ], uGR[ 6 ], uLO[ 6 ], uSI[ 6 ], uTL[ 6 ]; uniform vec3 uC, uC2; uniform float uFin, uLiv, uHead, uBrake, uRev, uWet, uDirt, uIn; uniform vec4 uDoor; uniform float uHatch; uniform sampler2D uNum; uniform float uTime;
 vec3 gEm; float gR, gM, gCoat; vec3 gBump;
 float ln1( float x, float w ) { float a = fwidth( x ) + .0012; return smoothstep( w + a, w, abs( x ) ); }
 vec3 bodyShade() {
   vec3 p = vP; float d = vQ.x, v = vQ.y, ax = abs( p.x ), D = length( vViewPosition ); gEm = vec3( 0. ); gBump = vec3( 0. ); gCoat = 1.; vec3 N = normalize( vN0 );
   if ( ax > uHW * .52 && v < 4.6 ) { if ( length( p.zy - uAxF.xy ) < uAxF.z || length( p.zy - uAxR.xy ) < uAxR.z ) discard; }
   vec2 g = glassR(); if ( g.x > .5 && g.x < 1.5 ) discard;
-  if ( ! gl_FrontFacing ) { gR = .95; gM = 0.; gCoat = 0.; gEm = vec3( .032, .034, .037 ) * uIn * ( .55 + .45 * abs( N.x ) ); return vec3( .012 ); }
+  if ( ! gl_FrontFacing ) { gR = .95; gM = 0.; gCoat = 0.; 
+    float edge = smoothstep(-.055,-.005,g.y);
+    float stitch = (1.-smoothstep(.001,.0028,abs(g.y+.021))) * step(.35,fract((vQ.x+vP.y)*75.));
+    gEm = uIn * (.39+.61*abs(N.x)) * (vec3(.042,.045,.051)*(1.+edge*1.4) + vec3(.068,.045,.025)*stitch);
+   return vec3( .012 ); }
   // 车漆
   vec3 c = uC; bool cap = d < .02 || d > uLen - .02; float X = ax / uHW;
   if ( uLiv > .5 && uLiv < 1.5 ) { float s = smoothstep( .068, .072, ax ) * smoothstep( .262, .258, ax ); if ( v > 4.9 || N.z * sign( p.z ) > .6 ) c = mix( c, uC2, s ); }
@@ -64,8 +166,18 @@ vec3 bodyShade() {
   else if ( uLiv > 2.5 && uLiv < 3.5 ) { if ( v > 4.02 && d > uGH.x + .02 && d < uGH.w - .02 ) c = uC2; }
   else if ( uLiv > 3.5 && uLiv < 4.5 ) { vec2 q = vec2( ( d - ( uDoor.x + uDoor.y ) * .5 ) * -sign( p.x ), p.y - .62 ) / .23; float r = length( q ); if ( abs( N.x ) > .45 ) { c = mix( c, vec3( .85 ), smoothstep( 1., .985, r ) ); if ( r < 1. ) c = mix( c, vec3( .02 ), texture2D( uNum, q * .5 + .5 ).r ); } if ( v > 5. && d < uGH.x || v > 5. && d > uGH.y && d < uGH.z ) { float s = smoothstep( .26, .264, ax ) * smoothstep( .33, .326, ax ); c = mix( c, uC2, s ); } }
   else if ( uLiv > 4.5 ) { float w = d * .9 + p.y * 1.7 - 1.6; float s = abs( N.x ) > .4 ? 1. : 0.; float a = smoothstep( .0, .006, fract( w * .55 ) - .72 ) * smoothstep( .5, 2.6, d ); c = mix( c, uC2, a * s * step( v, 4. ) ); float t = ln1( fract( w * .55 ) - .68, .012 ) * smoothstep( .5, 2.6, d ) * s * step( v, 4. ); c = mix( c, vec3( .1, .9, .95 ), t ); gEm += vec3( .05, .8, .9 ) * t * .35; }
-  gR = .42; gM = .25; vec3 V = normalize( vViewPosition );
-  if ( uFin > .5 && uFin < 1.5 ) { gM = .72; gR = .36; vec2 fk = floor( p.yz * 900. + p.x * 300. ); float f = h21( fk ); c *= 1. + ( f - .5 ) * .5 * smoothstep( 9., 2., D ); } else if ( uFin > 1.5 && uFin < 2.5 ) { gM = .1; gR = .62; gCoat = .0; } else if ( uFin > 2.5 ) { gM = .55; gR = .3; float fr = pow( 1. - abs( dot( normalize( vNormal ), V ) ), 1.5 ); c = mix( c, c.brg * .8 + .12, fr * .75 ); }
+  
+  gR = .31; gM = .37; vec3 V = normalize(vViewPosition);
+  float facing = clamp(abs(dot(normalize(vNormal), V)), 0., 1.);
+  if (uFin > .5 && uFin < 1.5) { gM = .72; gR = .27; }
+  else if (uFin > 1.5 && uFin < 2.5) { gM = .1; gR = .62; gCoat = .0; }
+  else if (uFin > 2.5) { gM = .55; gR = .24; c = mix(c, c.brg * .8 + .12, pow(1.-facing,1.5) * .75); }
+  // Curvature, ground occlusion and metallic flakes locked to the body.
+  float flake = h21(floor((p.yz + p.x * vec2(.59,-.86)) * 490.)) - .5;
+  c *= 1. + flake * (.13 + .26 * step(.7,gM)) * (1. - smoothstep(1.3,5.5,D));
+  c *= mix(.58, 1., smoothstep(uFYR.x, uFYR.x + .55, p.y));
+  c *= mix(.72, 1., sqrt(facing));
+  gR = mix(gR,.17,uWet * .72);
   // 分缝线
   float y = p.y; float gap = 0.; float lo = uFYR.x + .09;
   if ( v < 4.02 && v > 1.25 && abs( N.x ) > .35 ) { float in1 = step( lo, y ); gap = max( gap, ln1( d - uDoor.x - .04 * sin( ( v - 1.3 ) * 1.1 ), .0028 ) * in1 ); gap = max( gap, ln1( d - uDoor.y - .02 * ( v - 2. ), .0028 ) * in1 ); if ( uDoor.z > .5 ) { float rz = length( p.zy - uAxR.xy ) - uAxR.z - .05; float xx = max( d - uDoor.z, -rz ); gap = max( gap, ln1( xx, .0028 ) * in1 * step( uDoor.y, d ) ); } float dEnd = uDoor.z > .5 ? uDoor.z : uDoor.y; gap = max( gap, ln1( y - lo, .0028 ) * step( uDoor.x, d ) * step( d, dEnd ) );
@@ -81,13 +193,56 @@ vec3 bodyShade() {
   if ( N.z < -.12 && p.z < uZF + .85 && v < 5.02 || N.z < -.45 && p.z < uZF + .4 ) {
     vec2 q = vec2( X, ( y - uFYR.x ) / ( uFYR.y - uFYR.x ) ); float a = fwidth( q.y ) * .8 + .002; float gr = sdP( q, uGR ), lo2 = sdP( q, uLO ), si = sdP( q, uSI ), hl = sdP( q, uHL ); vec2 mq = p.xy * vec2( 46., 53. ); float hx = smoothstep( .1, .34, abs( fract( mq.x + .5 * mod( floor( mq.y ), 2. ) ) - .5 ) ) * smoothstep( .08, .3, abs( fract( mq.y ) - .5 ) ); hx = mix( .55, hx, smoothstep( 14., 4., D ) );
     float im = min( gr, min( lo2, si ) ); float im2 = smoothstep( a, -a, im ); c = mix( c, vec3( .006 ) + .03 * hx, im2 ); gR = mix( gR, .45, im2 ); gM = mix( gM, .1, im2 ); gCoat *= 1. - im2; float ed = smoothstep( .016 + a, .012, abs( gr + .004 ) ); c = mix( c, vec3( .55 ), ed * .85 * step( uBox, .5 ) ); gM = mix( gM, .9, ed ); gR = mix( gR, .2, ed ); if ( gr < .0 ) { float bar = smoothstep( .3, .36, abs( fract( q.y * 11. ) - .5 ) ); c = mix( c, vec3( .05 ), bar * .5 ); }
-    float h1 = smoothstep( a, -a, hl ); if ( h1 > 0. ) { vec3 hc = vec3( .012, .013, .015 ); vec2 ce = ( uHL[ 0 ] + uHL[ 1 ] + uHL[ 2 ] + uHL[ 3 ] ) * .25; float asp = ( uFYR.y - uFYR.x ) / uHW; vec2 e1 = ( q - ce - vec2( .095, .01 ) ) * vec2( 1., asp ), e2 = ( q - ce + vec2( .06, -.0 ) ) * vec2( 1., asp ); float rr = min( length( e1 ), length( e2 ) ); float R0 = uBox > .5 ? .13 : .046; if ( uBox > .5 ) rr = length( ( q - ce ) * vec2( 1., asp ) ); hc = mix( hc, vec3( .45 ), smoothstep( R0, R0 - .012, rr ) ); hc = mix( hc, vec3( .75, .8, .85 ), smoothstep( R0 * .62, R0 * .5, rr ) ); float drl = smoothstep( .036, .026, abs( hl + .055 ) ) * step( hl, -.01 ); if ( uBox < .5 ) drl *= smoothstep( .02, -.02, q.y - ce.y - .035 ) * .9 + .1; vec3 le = vec3( .95, 1., 1.1 ); gEm += h1 * ( le * drl * ( 1.6 + 7. * uHead ) + le * smoothstep( R0 * .75, R0 * .25, rr ) * ( .1 + 34. * uHead ) ); c = mix( c, hc, h1 ); gR = mix( gR, .12, h1 ); gM = mix( gM, .2, h1 ); }
+    float h1 = smoothstep( a, -a, hl ); if ( h1 > 0. ) { vec3 hc = vec3( .012, .013, .015 ); vec2 ce = ( uHL[ 0 ] + uHL[ 1 ] + uHL[ 2 ] + uHL[ 3 ] ) * .25; float asp = ( uFYR.y - uFYR.x ) / uHW; vec2 e1 = ( q - ce - vec2( .095, .01 ) ) * vec2( 1., asp ), e2 = ( q - ce + vec2( .06, -.0 ) ) * vec2( 1., asp ); float rr = min( length( e1 ), length( e2 ) ); float R0 = uBox > .5 ? .13 : .046; if ( uBox > .5 ) rr = length( ( q - ce ) * vec2( 1., asp ) ); hc = mix( hc, vec3( .45 ), smoothstep( R0, R0 - .012, rr ) ); hc = mix( hc, vec3( .75, .8, .85 ), smoothstep( R0 * .62, R0 * .5, rr ) ); 
+    hc = mix(hc, vec3(.14,.18,.23), .52 * (1.-smoothstep(.005,.011,abs(rr-R0*1.4))));
+    hc *= .83 + .17 * smoothstep(.18,.64,fract(q.x * 61.));
+    float drl = (1. - smoothstep(.011, .024 + a, abs(hl + .039))) * step( hl, -.01 ); if ( uBox < .5 ) drl *= smoothstep( .02, -.02, q.y - ce.y - .035 ) * .9 + .1; vec3 le = vec3( .95, 1., 1.1 ); gEm += h1 * ( le * drl * ( 2.25 + 6.2 * uHead ) + le * smoothstep( R0 * .75, R0 * .25, rr ) * ( .1 + 34. * uHead ) ); c = mix( c, hc, h1 ); gR = mix( gR, .12, h1 ); gM = mix( gM, .2, h1 ); }
     c = mix( c, vec3( .004 ), smoothstep( .014 + a, .006, abs( hl - .004 ) ) * .8 );
   }
   // 车尾
   if ( N.z > .1 && p.z > uZR - .8 && ( v < 5.02 || N.z > .5 ) ) {
-    vec2 q = vec2( X, ( y - uFYR.z ) / ( uFYR.w - uFYR.z ) ); float a = fwidth( q.y ) * .8 + .002; float tl = sdP( q, uTL ); float t1 = smoothstep( a, -a, tl ); float ring = smoothstep( .032, .022, abs( tl + .038 ) ); float bars = smoothstep( .28, .2, abs( fract( q.y * 16. ) - .5 ) ); vec3 tc = mix( vec3( .11, .004, .006 ), vec3( .30, .01, .012 ), ring ); c = mix( c, tc, t1 ); gR = mix( gR, .1, t1 ); gM = mix( gM, 0., t1 ); gEm += t1 * vec3( 1., .035, .02 ) * ( ring * ( .35 + 2.2 * uHead ) + ( ring * .7 + .5 * bars ) * uBrake * 9. ); float rv = t1 * smoothstep( .05, .04, abs( q.x - .72 ) ) * smoothstep( .05, .02, abs( tl + .07 ) ); gEm += vec3( 1. ) * rv * uRev * 5.;
-    float df = smoothstep( .27, .26, q.y ) * smoothstep( .9, .88, q.x ); c = mix( c, vec3( .014 ) * ( .6 + .8 * step( .5, fract( p.x * 5.5 ) ) ), df ); gR = mix( gR, .55, df ); gM = mix( gM, 0., df ); gCoat *= 1. - df; c = mix( c, vec3( .004 ), smoothstep( .012 + a, .005, abs( tl - .003 ) ) * .8 );
+    vec2 q = vec2( X, ( y - uFYR.z ) / ( uFYR.w - uFYR.z ) ); float a = fwidth( q.y ) * .8 + .002; float tl = sdP( q, uTL ); 
+  float t1 = 1. - smoothstep(-a,a,tl);
+  float ring = 1. - smoothstep(.012, .022 + a, abs(tl + .036));
+  float optic = 1. - smoothstep(.23,.42, abs(fract(q.x * 54.) - .5));
+  float dark = 1. - smoothstep(.0, .014 + a, tl);
+  c = mix(c, vec3(.007,.006,.011), dark);
+  c = mix(c, vec3(.085,.002,.007) + vec3(.17,.003,.001)*ring, t1);
+  gR = mix(gR,.105,dark); gM = mix(gM,.06,dark);
+  float running = (1.14 + 1.85*uHead) * (.83 + .17*optic) * ring;
+  gEm += vec3(1.,.018,.012) * t1 * (running + (ring*.75 + .52*optic)*uBrake*9.);
+  // A recessed, high-mounted brake strip.
+  float stopLine = (1. - smoothstep(.005,.012+a,abs(q.y-.93))) * (1. - smoothstep(.19,.21,X));
+  c = mix(c, vec3(.028,.004,.006),stopLine);
+  gEm += vec3(7.,.18,.11) * stopLine * uBrake;
+  if (uHatch > .5) {
+    float center = 1. - smoothstep(.565,.63,X);
+    float brow = center * (1. - smoothstep(.101,.112+a,abs(q.y - .748 - .018*X)));
+    float garnish = brow * (1. - dark);
+    c = mix(c,vec3(.014,.016,.022),garnish);
+    gR = mix(gR,.19,garnish); gM = mix(gM,.5,garnish);
+    float lens = 1. - smoothstep(.005,.013+a,abs(q.y-.802-.042*X));
+    gEm += vec3(1.,.008,.005)*lens*center*smoothstep(.076,.093,X)*(.66+uHead*.7+uBrake*3.);
+    float crest = abs(abs(q.y - .75) + .92*X - .052);
+    float chrome = 1. - smoothstep(.004,.009+a,crest);
+    c = mix(c, vec3(.65,.69,.72), chrome);
+    gEm += vec3(.21,.235,.265) * chrome;
+    float crease = abs(q.y - .61 - .055*X);
+    c *= .48 + .52*smoothstep(.004,.012+a,crease);
+    float socket = length(max(abs(vec2(X*1.2, q.y-.424)) - vec2(.317,.108),0.));
+    c *= .27 + .73*smoothstep(.005,.041,socket);
+    float vent = (1.-smoothstep(.09,.105,abs(X-.722))) * (1.-smoothstep(.061,.074,abs(q.y-.36-.11*(X-.72))));
+    c = mix(c, vec3(.012,.014,.017) * (.5+.62*step(.43,fract(q.y*19.))), vent);
+    gR = mix(gR,.56,vent); gCoat *= 1.-vent;
+    gEm += vec3(.29,.005,.003)*vent*(1.-smoothstep(.005,.022+a,abs(q.y-.405-.11*(X-.72))));
+  }
+  float rv = t1 * smoothstep( .05, .04, abs( q.x - .72 ) ) * smoothstep( .05, .02, abs( tl + .07 ) ); gEm += vec3( 1. ) * rv * uRev * 5.;
+    float df = smoothstep( .27, .26, q.y ) * smoothstep( .9, .88, q.x ); c = mix( c, vec3( .014 ) * ( .6 + .8 * step( .5, fract( p.x * 5.5 ) ) ), df ); 
+    if (df > .0 && D < 12.) {
+      vec2 weave = fract(vec2(p.x+p.y, p.x-p.y) * 84.);
+      c *= 1. + .15 * df * (step(.5,weave.x) - step(.5,weave.y)) * (1. - smoothstep(4.,12.,D));
+    }
+    gR = mix(gR,.42,df); gM = mix( gM, 0., df ); gCoat *= 1. - df; c = mix( c, vec3( .004 ), smoothstep( .012 + a, .005, abs( tl - .003 ) ) * .8 );
     float hb = smoothstep( .02, .015, abs( q.y - 1.0 ) ) * smoothstep( .22, .2, X ); }
   float dirt = uDirt * smoothstep( .75, .2, y ) * ( .55 + .5 * h21( floor( p.yz * 40. ) ) ); c = mix( c, vec3( .16, .12, .08 ), dirt * .7 ); gR = mix( gR, .9, dirt * .8 ); gCoat *= 1. - dirt * .85; return c;
 }`;
@@ -104,13 +259,42 @@ function geos(spec) {
   const box = (l, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); g.translate(x, y, z); l.push(g); };
   const ell = (l, x, y, z, a, b, c) => { const g = new THREE.SphereGeometry(1, 16, 12); g.scale(a, b, c); g.translate(x, y, z); l.push(g); };
   // 后视镜
-  const md = B.cowl + (S.box ? .28 : .42), my = B.belt(md) + .075, mx = B.sideX(md, B.belt(md) - .01); out.mirror = []; for (const sg of [1, -1]) { const k = S.box ? 1.35 : 1; ell(paint, sg * (mx + .10), my + .02 * k, md - B.z0, .105, .062 * k, .075); box(plastic, sg * (mx + .02), my - .045, md - B.z0 + .01, .13, .022, .05, 0, 0, sg * .35); const m = new THREE.CircleGeometry(1, 18); m.scale(.088, .05 * k, 1); m.translate(sg * (mx + .10), my + .02 * k, md - B.z0 + .0765); chrome.push(m); }
+  const md = B.cowl + (S.box ? .28 : .42), my = B.belt(md) + .075, mx = B.sideX(md, B.belt(md) - .01); out.mirror = []; for (const sg of [1, -1]) { const k = S.box ? 1.35 : 1; 
+    const mount = (geo) => {
+      geo.rotateX(-.121); geo.rotateY(sg < 0 ? .307 : -.489);
+      geo.translate(sg * (mx + .10), my + .02*k, md - B.z0 + .052);
+      return geo;
+    };
+    const cover = new THREE.SphereGeometry(1,32,10,0,2*Math.PI,0,Math.PI * .495);
+    cover.rotateX(-Math.PI/2); cover.scale(.101,.061*k,.113); paint.push(mount(cover));
+    box(plastic, sg*(mx+.02), my-.045, md-B.z0+.01, .13,.022,.05,0,0,sg*.35);
+    const seal = new THREE.TorusGeometry(1,.092,6,36);
+    seal.scale(.093,.054*k,.098); plastic.push(mount(seal));
+    const m = new THREE.SphereGeometry(1,32,6,0,Math.PI*2,0,.22);
+    m.rotateX(Math.PI/2); m.scale(.408,.233*k,.29);
+    m.translate(0,0,-.280); mount(m); chrome.push(m); }
   // 前唇 / 侧裙 / 扩散器
   if (!S.box) { const rows = [], sy = B.sill(.1); for (let i = 0; i <= 20; i++) { const x = (i / 10 - 1) * hw * .93, z = B.bend(x, sy, 0) + .015, o = spec.cl > .4 ? .07 : .03; rows.push([[x, sy + .03, z + .12], [x, sy + .012, z - o], [x, sy - .012, z - o], [x, sy - .012, z + .3]]); } strip(rows, plastic, false); for (const sg of [1, -1]) box(plastic, sg * (B.side((B.af + B.ar) / 2) * .955), B.sill(2) + .012, 0, .07, .05, spec.wb - B.Rf - B.Rr - .06); if (spec.cl > .15) for (let i = -2; i <= 2; i++) box(plastic, i * hw * .23, B.sill(L) + .02, L - B.z0 - .2, .012, .13, .34, -.22); }
   // 排气
   const ex = spec.cyl ? S.mid ? [[-.13, .42], [.13, .42]] : S.wing === 4 ? [[-.07, .2], [.07, .2]] : spec.cyl >= 6 ? [[-.62, .115], [-.52, .115], [.52, .115], [.62, .115]] : [[-.55, .115], [.55, .115]] : []; out.ex = ex.map(([x, y]) => { const yy = B.sill(L) + y + .02, z = L - B.z0 - .02; const g = new THREE.CylinderGeometry(.045, .043, .14, 18, 1, true); g.rotateX(Math.PI / 2); g.translate(x, yy, z - .02); chrome.push(g); const c = new THREE.CircleGeometry(.041, 16); c.translate(x, yy, z - .01); plastic.push(c); return [x, yy, z + .06]; });
   // 尾翼
-  const tY = B.top(L - .12), tz = L - B.z0; if (S.wing === 1) { const d0 = B.roofR + (S.box ? 0 : .02), y = B.top(d0); const rows = []; for (let i = 0; i <= 12; i++) { const x = (i / 6 - 1) * hw * .60, c = Math.abs(x / hw); rows.push([[x, y - .012 - c * c * .05, d0 - B.z0 - .1], [x, y + .03 - c * c * .06, d0 - B.z0 + .12], [x, y + .022 - c * c * .06, d0 - B.z0 + .26], [x, y - .012 - c * c * .06, d0 - B.z0 + .25], [x, y - .05 - c * c * .05, d0 - B.z0 + .06]]); } strip(rows, paint, true); }
+  const tY = B.top(L - .12), tz = L - B.z0; if (S.wing === 1) { const d0 = B.roofR + (S.box ? 0 : .02), y = B.top(d0); const rows = []; for (let i = 0; i <= 12; i++) { const x = (i / 6 - 1) * hw * .60, c = Math.abs(x / hw); rows.push([[x, y - .012 - c * c * .05, d0 - B.z0 - .1], [x, y + .03 - c * c * .06, d0 - B.z0 + .12], [x, y + .022 - c * c * .06, d0 - B.z0 + .26], [x, y - .012 - c * c * .06, d0 - B.z0 + .25], [x, y - .05 - c * c * .05, d0 - B.z0 + .06]]); } 
+    strip(rows, plastic, true);
+    // Lower diffuser and recessed exhaust outlets on the two hatchbacks.
+    const lip = [];
+    for (let i = -16; i <= 16; ++i) {
+      const x = hw * .88 * i/16, y = B.sill(L), z = B.bend(x,y,L);
+      lip.push([[x,y+.088,z-.012], [x,y+.018,z+.034], [x,y-.012,z+.031], [x,y-.011,z-.17]]);
+    }
+    strip(lip,plastic,true);
+    for (const x of [-.37,-.16,.16,.37]) box(plastic,x,B.sill(L)+.012,tz-.085,.013,.117,.278,-.18);
+    for (const [x,y,z] of out.ex) {
+      const tip = new THREE.TorusGeometry(.046,.005,6,32);
+      tip.translate(x,y,z-.01); chrome.push(tip);
+      const pipe = new THREE.CircleGeometry(.042,24);
+      pipe.translate(x,y,z-.017); plastic.push(pipe);
+    }
+  }
   if (S.wing === 2) { const rows = []; for (let i = 0; i <= 16; i++) { const x = (i / 8 - 1) * hw * .80, c = Math.pow(Math.abs(x / hw), 2.6), z = B.bend(x, tY, L) - c * .02; rows.push([[x, tY - .03 - c * .05, z - .22], [x, tY + .035 - c * .05, z - .05], [x, tY + .034 - c * .05, z - .035], [x, tY - .03 - c * .05, z - .04]]); } strip(rows, S.mid ? plastic : paint, true); }
   if (S.wing >= 3) { const h = S.wing === 4 ? .33 : .24, wy = tY + h, wz = tz - (S.wing === 4 ? .16 : .24), ww = hw * (S.wing === 4 ? .97 : .88), chord = S.wing === 4 ? .30 : .26, tgt = S.wing === 4 ? plastic : paint; const rows = []; for (let i = 0; i <= 14; i++) { const x = (i / 7 - 1) * ww, prof = [[-.5, 0], [-.3, .032], [.1, .034], [.5, .055], [.5, .046], [.1, -.004], [-.3, -.016], [-.5, 0]]; rows.push(prof.map(([a, b]) => [x, wy + b, wz + a * chord])); } strip(rows, tgt, true); for (const sg of [1, -1]) { box(tgt, sg * ww, wy + .005, wz, .014, .13, chord * 1.12); const g = S.wing === 4 ? .42 : .72; box(plastic, sg * hw * g, (tY + wy) / 2 - .02, wz + .01, .022, h + .06, .13, .15); } }
   if (S.box) { // 备胎、行李架、防撞杠
@@ -118,8 +302,16 @@ function geos(spec) {
   else { ell(plastic, 0, B.top(B.roofR - .15) + .028, B.roofR - .15 - B.z0, .02, .04, .09); }
   // 内饰
   const inn = [], c0 = B.cowl - B.z0, by = B.belt(B.cowl + .3), fl = S.sill + .1, sy = Math.max(fl + .16, spec.H - 1.17); box(inn, 0, by - .10, c0 + .33, hw * 1.62, .17, .5); box(inn, 0, by - .3, c0 + .36, hw * 1.6, .4, .34); box(inn, 0, sy + .05, c0 + .95, .22, .25, .95); box(inn, 0, fl, c0 + 1.2, hw * 1.7, .05, 2.2); const rowsN = S.doors === 4 ? 2 : 1; for (let r = 0; r < rowsN; r++) for (const sg of [1, -1]) { const x = sg * .37 * (hw / .93), z = c0 + 1.12 + r * .88; if (z > B.deck - B.z0 - .4) continue; const av = B.top(z + .42 + B.z0) - .13 - sy, q = Math.min(1, av / .85); if (q < .6 && r) continue; const st = (l, yy, zz, w, h, d, rx) => { const g = new THREE.BoxGeometry(w, h, d, 3, 3, 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 - .16 * Math.pow(Math.abs(p.getY(i) / (h / 2)), 3) * (h > .3 ? 1 : 0); p.setX(i, p.getX(i) * k); } g.rotateX(rx); g.computeVertexNormals(); g.translate(x, yy, zz); l.push(g); }; st(inn, sy, z, .5, .15, .5, .1); st(inn, sy + .36 * q, z + .30, .48, .64 * q, .13, .26); box(inn, x, sy + .76 * q, z + .40, .25, .17 * q, .09, .2); }
-  const wy = by - .035, wz = c0 + .62, ex0 = -.37 * (hw / .93); out.wheelPos = [ex0, wy, wz]; out.eye = [ex0, Math.min(spec.H - .24, sy + .70), c0 + 1.10]; const sw = []; { const t = new THREE.TorusGeometry(.178, .016, 10, 30); sw.push(t); for (const a of [0, Math.PI, -Math.PI / 2]) { const g = new THREE.BoxGeometry(.15, .03, .014); g.translate(.095, 0, 0); g.rotateZ(a); sw.push(g); } const h = new THREE.CylinderGeometry(.052, .052, .03, 16); h.rotateX(Math.PI / 2); sw.push(h); } out.steer = mergeBoxes(sw);
-  const dr = []; ell(dr, ex0, out.eye[1] + .03, c0 + 1.17, .125, .145, .145); { const g = new THREE.CapsuleGeometry(.17, .3, 5, 12); g.scale(1.15, 1, .72); g.rotateX(.2); g.translate(ex0, sy + .36, c0 + 1.24); dr.push(g); for (const sg of [1, -1]) { const a = new THREE.CapsuleGeometry(.045, .42, 4, 8); a.rotateX(1.25); a.rotateY(sg * .1); a.translate(ex0 + sg * .19, sy + .42, c0 + .93); dr.push(a); } } out.driver = mergeBoxes(dr); out.plastic = mergeBoxes(plastic); out.paint = mergeBoxes(paint); out.chrome = mergeBoxes(chrome); out.inner = mergeBoxes(inn); out.dash = [ex0, by - .055, c0 + .585]; out.zf = zf; out.zr = zr; out.plateF = [0, B.sill(0) + (S.box ? .24 : .17), B.bend(0, B.sill(0) + .17, 0) - .022]; out.plateR = [0, lerp(B.sill(L), B.top(L), S.box ? .32 : S.mid || S.wing === 4 ? .47 : .44), 0]; out.plateR[2] = B.bend(0, out.plateR[1], L) + .012; if (S.box) out.plateR[0] = -.5; cache.set(spec.id, out); return out;
+  const wy = by - .035, wz = c0 + .62, ex0 = -.37 * (hw / .93); out.wheelPos = [ex0, wy, wz]; out.eye = [ex0, Math.min(spec.H - .165, by + .246), c0 + 1.10]; const sw = []; { const t = new THREE.TorusGeometry(.175, .020, 14, 64); sw.push(t); for (const a of [0, Math.PI, -Math.PI / 2]) { const g = new THREE.BoxGeometry(.15, .039, .018); g.translate(.095, 0, 0); g.rotateZ(a); sw.push(g); } const h = new THREE.CylinderGeometry(.061, .054, .038, 32); h.rotateX(Math.PI / 2); sw.push(h); } out.steer = mergeBoxes(sw);
+  const dr = []; ell(dr, ex0, out.eye[1] + .03, c0 + 1.17, .125, .145, .145); { const g = new THREE.CapsuleGeometry(.17, .3, 5, 12); g.scale(1.15, 1, .72); g.rotateX(.2); g.translate(ex0, sy + .36, c0 + 1.24); dr.push(g); for (const sg of [1, -1]) { const a = new THREE.CapsuleGeometry(.045, .42, 4, 8); a.rotateX(1.25); a.rotateY(sg * .1); a.translate(ex0 + sg * .19, sy + .42, c0 + .93); dr.push(a); } } out.driver = mergeBoxes(dr); out.plastic = mergeBoxes(plastic); out.paint = mergeBoxes(paint); out.chrome = mergeBoxes(chrome); 
+    box(inn,ex0,by+.01,c0+.50,.385,.187,.10,-.26);
+    box(inn,ex0,by+.111,c0+.51,.394,.017,.097,-.18);
+    for(const x of [0,hw*.64]) {
+      const length = x===0 ? .235 : .175;
+      box(inn,x,by-.06,c0+.585,length+.03,.104,.017);
+      for(let j=0;j<6;j++) box(inn,x,by-.098+j*.015,c0+.601,length,.005,.02,-.22);
+    }
+    out.inner = mergeBoxes(inn); out.dash = [ex0, by - .055, c0 + .585]; out.zf = zf; out.zr = zr; out.plateF = [0, B.sill(0) + (S.box ? .24 : .17), B.bend(0, B.sill(0) + .17, 0) - .022]; out.plateR = [0, lerp(B.sill(L), B.top(L), S.box ? .32 : S.mid || S.wing === 4 ? .47 : .44), 0]; out.plateR[2] = B.bend(0, out.plateR[1], L) + .012; if (S.box) out.plateR[0] = -.5; cache.set(spec.id, out); return out;
 }
 // ---- 车轮 ----
 const wheelCache = new Map();
@@ -129,39 +321,112 @@ function wheelGeo(t, style, side) {
   const L = []; const off = h * .62; const barrel = new THREE.LatheGeometry([[rr, -h * .84], [rr - .014, -h * .8], [rr - .03, -h * .3], [rr - .036, h * .35], [rr - .016, h * .78], [rr + .002, h * .84], [rr + .004, h * .88], [rr - .006, h * .87], [rr - .02, h * .74]].map((p) => new THREE.Vector2(p[0], p[1])), 44); barrel.rotateZ(-Math.PI / 2); L.push(barrel);
   const spoke = (a, r0, r1, w0, w1, x0, x1, th, tw = 0) => { const p = [], id = [], M = 7; for (let i = 0; i <= M; i++) { const u = i / M, r = lerp(r0, r1, u), ww = lerp(w0, w1, u) / 2, x = lerp(x0, x1, Math.pow(u, 1.6)), aa = a + tw * u, c = Math.cos(aa), s = Math.sin(aa); for (const [e, f] of [[-1, -th], [-.8, 0], [.8, 0], [1, -th]]) p.push(x + f, r * c - e * ww * s, r * s + e * ww * c); } for (let i = 0; i < M; i++) for (let c = 0; c < 3; c++) { const q = i * 4 + c; id.push(q, q + 4, q + 1, q + 1, q + 4, q + 5); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(id); const n = g.toNonIndexed(); n.computeVertexNormals(); n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); L.push(n); };
   const re = rr - .015, T2 = Math.PI * 2; if (style === 0) for (let i = 0; i < 5; i++) for (const s of [-1, 1]) spoke(i / 5 * T2 + s * .085, .05, re, .034, .036, off - .012, off, .035, s * .1); else if (style === 1) for (let i = 0; i < 10; i++) spoke(i / 10 * T2, .05, re, .03, .027, off - .02, off + .004, .034); else if (style === 2) for (let i = 0; i < 14; i++) for (const s of [-1, 1]) spoke(i / 14 * T2, .055, re, .014, .014, off - .02, off, .022, s * .42); else if (style === 3) for (let i = 0; i < 6; i++) spoke(i / 6 * T2, .045, re, .058, .075, off - .015, off + .006, .045); else if (style === 4) for (let i = 0; i < 22; i++) spoke(i / 22 * T2, .07, re, .013, .034, off - .01, off, .02, .22); else { const g = new THREE.LatheGeometry([[0, h * .3], [.07, h * .34], [.1, h * .2], [re * .75, h * .42], [re, h * .3]].map((p) => new THREE.Vector2(p[0], p[1])), 32); g.rotateZ(-Math.PI / 2); L.push(g); }
-  const hub = new THREE.CylinderGeometry(.052, .064, .045, 20); hub.rotateZ(-Math.PI / 2); hub.translate(off - .015, 0, 0); L.push(hub); const rim = mergeBoxes(L); const D = []; const rot = new THREE.CylinderGeometry(rr * .74, rr * .74, .028, 36); rot.rotateZ(Math.PI / 2); rot.translate(h * .02, 0, 0); D.push(rot); const disc = mergeBoxes(D); const cal = new THREE.CylinderGeometry(rr * .79, rr * .79, .075, 8, 1, false, -.36, .72); cal.rotateZ(Math.PI / 2); cal.translate(h * .02, 0, 0); const o = { tyre, rim, disc, cal }; wheelCache.set(k, o); return o;
+  const hub = new THREE.CylinderGeometry(.052, .064, .045, 20); hub.rotateZ(-Math.PI / 2); hub.translate(off - .015, 0, 0); L.push(hub); 
+    const lip = new THREE.TorusGeometry(rr-.007,.004,6,44);
+    lip.rotateY(Math.PI/2); lip.translate(h*.887,0,0); L.push(lip);
+    for (let j = 0; j < 5; ++j) {
+      const angle = j * T2 / 5;
+      const stud = new THREE.CylinderGeometry(.008,.009,.01,6);
+      stud.rotateZ(-Math.PI/2); stud.translate(off+.013,.036*Math.cos(angle),.036*Math.sin(angle)); L.push(stud);
+    }
+    const rim = mergeBoxes(L); const D = []; const rot = new THREE.CylinderGeometry(rr * .74, rr * .74, .028, 36); rot.rotateZ(Math.PI / 2); rot.translate(h * .02, 0, 0); D.push(rot); const disc = mergeBoxes(D); const cal = new THREE.CylinderGeometry(rr * .79, rr * .79, .075, 8, 1, false, -.36, .72); cal.rotateZ(Math.PI / 2); cal.translate(h * .02, 0, 0); const o = { tyre, rim, disc, cal }; wheelCache.set(k, o); return o;
 }
-const M = {}; const mats = () => { if (M.tyre) return M; M.tyre = new THREE.MeshStandardMaterial({ color: 0x121212, roughness: .88 }); M.plastic = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: .62, side: THREE.DoubleSide }); M.chrome = new THREE.MeshStandardMaterial({ color: 0xc9ced2, roughness: .12, metalness: 1, side: THREE.DoubleSide }); M.inner = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: .85 }); M.disc = new THREE.MeshStandardMaterial({ color: 0x4c4f52, roughness: .42, metalness: .9 }); M.driver = new THREE.MeshStandardMaterial({ color: 0x20242b, roughness: .6 }); return M; };
+const M = {}; const mats = () => { if (M.tyre) return M; M.tyre = new THREE.MeshStandardMaterial({ color: 0x121212, roughness: .88 }); M.plastic = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: .62, side: THREE.DoubleSide }); 
+    M.chrome = hook(new THREE.MeshStandardMaterial({color:0xc1c7d0, roughness:.085, metalness:.97, side:THREE.DoubleSide}), {
+      key: 'mirrorMetal', uniforms: { uProfile: horizon.uniform },
+      fpars:profileGLSL, fragment:{ lights_fragment_maps:localLight }
+    }); M.inner = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: .85 }); M.disc = new THREE.MeshStandardMaterial({ color: 0x4c4f52, roughness: .42, metalness: .9 }); M.driver = new THREE.MeshStandardMaterial({ color: 0x20242b, roughness: .6 }); return M; };
 const RIMC = [0xb9bec2, 0x17191b, 0x8a7440, 0xe9ecee, 0x55595d, 0x9aa0a4], CALC = [0xc4161c, 0xe3b505, 0x1d5fd0, 0x9ea3a8];
 const pad = (a) => { const o = a.map((p) => new THREE.Vector2(p[0], p[1])); while (o.length < 6) o.push(o[o.length - 1].clone()); return o; };
 
 export class CarModel {
   constructor(spec, cfg = {}, { cockpit = false } = {}) {
     const g = geos(spec), B = g.B, m = mats(), S = spec.shape, L = spec.L; this.spec = spec; this.g = g; this.group = new THREE.Group(); this.group.rotation.order = 'YXZ'; const mid = (B.cowl + .06), dB = S.doors === 4 ? lerp(B.cowl, B.ar, .52) : lerp(B.cowl, B.ar, .74);
-    this.u = { uGH: { value: new THREE.Vector4(B.cowl, B.roofF, B.roofR, S.box ? 99 : B.deck) }, uSG: { value: new THREE.Vector4(B.cowl + (S.box ? .12 : .2), S.box ? L - .22 : lerp(B.roofR, B.deck, S.doors === 4 ? .55 : .30) + (S.mid ? -.35 : 0), S.box ? L - .24 : B.roofR + (S.mid ? -.25 : .02), S.box ? B.ar + .02 : 0) }, uFYR: { value: new THREE.Vector4(B.sill(0) + .02, B.top(.06), B.sill(L), B.top(L - .05)) }, uAxF: { value: new THREE.Vector4(g.zf, B.rf, B.Rf, B.af) }, uAxR: { value: new THREE.Vector4(g.zr, B.rr, B.Rr, B.ar) }, uHW: { value: B.hw }, uBPil: { value: dB }, uLen: { value: L }, uZF: { value: -B.z0 }, uZR: { value: L - B.z0 }, uBox: { value: S.box ? 1 : 0 }, uDoor: { value: new THREE.Vector4(mid, dB, S.doors === 4 ? B.ar - .04 + (S.box ? -.1 : 0) : 0, 1) },
+    this.u = { uHatch: { value: S.wing === 1 ? 1 : 0 }, uProfile: horizon.uniform, uGH: { value: new THREE.Vector4(B.cowl, B.roofF, B.roofR, S.box ? 99 : B.deck) }, uSG: { value: new THREE.Vector4(B.cowl + (S.box ? .12 : .2), S.box ? L - .22 : lerp(B.roofR, B.deck, S.doors === 4 ? .55 : .30) + (S.mid ? -.35 : 0), S.box ? L - .24 : B.roofR + (S.mid ? -.25 : .02), S.box ? B.ar + .02 : 0) }, uFYR: { value: new THREE.Vector4(B.sill(0) + .02, B.top(.06), B.sill(L), B.top(L - .05)) }, uAxF: { value: new THREE.Vector4(g.zf, B.rf, B.Rf, B.af) }, uAxR: { value: new THREE.Vector4(g.zr, B.rr, B.Rr, B.ar) }, uHW: { value: B.hw }, uBPil: { value: dB }, uLen: { value: L }, uZF: { value: -B.z0 }, uZR: { value: L - B.z0 }, uBox: { value: S.box ? 1 : 0 }, uDoor: { value: new THREE.Vector4(mid, dB, S.doors === 4 ? B.ar - .04 + (S.box ? -.1 : 0) : 0, 1) },
       uHL: { value: pad(spec.face.hl) }, uGR: { value: pad(spec.face.gr) }, uLO: { value: pad(spec.face.lo) }, uSI: { value: pad(spec.face.si) }, uTL: { value: pad(spec.face.tl) }, uC: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uFin: { value: 0 }, uLiv: { value: 0 }, uHead: { value: 0 }, uBrake: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: numTex() }, uIn: { value: 0 } };
-    this.matBody = hook(new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .035, side: THREE.DoubleSide }), { key: 'carbody', uniforms: this.u, vpars: 'attribute vec2 aQ; varying vec3 vP; varying vec2 vQ; varying vec3 vN0;', vertex: { begin_vertex: 'vec3 transformed = position; vP = position; vQ = aQ; vN0 = normal;' }, fpars: BODY_FS, fragment: { map_fragment: 'diffuseColor.rgb = bodyShade();', roughnessmap_fragment: 'float roughnessFactor = gR;', metalnessmap_fragment: 'float metalnessFactor = gM;', emissivemap_fragment: 'totalEmissiveRadiance += gEm;', lights_physical_fragment: '#include <lights_physical_fragment>\n material.clearcoat *= gCoat;' } });
-    this.matGlass = hook(new THREE.MeshPhysicalMaterial({ color: 0x050708, roughness: .03, metalness: 0, transparent: true, opacity: .74, depthWrite: false, envMapIntensity: 1.2 }), { key: 'carglass', uniforms: this.u, vpars: 'attribute vec2 aQ; varying vec3 vP; varying vec2 vQ; varying vec3 vN0;', vertex: { begin_vertex: 'vec3 transformed = position; vP = position; vQ = aQ; vN0 = normal;' }, fpars: REGION, fragment: { map_fragment: 'vec2 gg = glassR(); if ( gg.x < .5 || gg.x > 1.5 ) discard; float fr = pow( 1. - abs( dot( normalize( vViewPosition ), normalize( vNormal ) ) ), 3. ); diffuseColor.a = mix( vQ.y > 5. && vQ.x < uGH.y ? .55 : .8, .97, fr );' } });
-    this.matPaint = new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }); const add = (geo, mat, cast = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = cast; o.receiveShadow = true; this.shell.add(o); return o; }; this.shell = new THREE.Group(); this.group.add(this.shell); this.body = add(g.body, this.matBody); this.trimP = add(g.paint, this.matPaint); this.plastic = add(g.plastic, m.plastic); this.chrome = add(g.chrome, m.chrome, false); this.inner = add(g.inner, m.inner, false); this.driver = add(g.driver, m.driver, false); const mi = cockpit ? hook(new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: .8 }), { key: 'carinner', uniforms: { uIn: this.u.uIn }, fpars: 'uniform float uIn;', fragment: { emissivemap_fragment: 'totalEmissiveRadiance += uIn * diffuseColor.rgb * vec3( .95, 1., 1.08 ) * ( .5 + 1.3 * max( 0., inverseTransformDirection( normal, viewMatrix ).y ) );' } }) : m.inner; if (cockpit) this.inner.material = mi; this.sw = add(g.steer, mi, false); this.sw.position.set(...g.wheelPos); this.sw.rotation.x = -.42; this.sw.rotation.order = 'XZY'; this.glass = add(g.body, this.matGlass, false); this.glass.renderOrder = 6; this.glass.receiveShadow = false;
+    this.matBody = hook(new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .078, side: THREE.DoubleSide }), { key: 'carbody', uniforms: this.u, vpars: 'attribute vec2 aQ; varying vec3 vP; varying vec2 vQ; varying vec3 vN0;', vertex: { begin_vertex: 'vec3 transformed = position; vP = position; vQ = aQ; vN0 = normal;' }, fpars: BODY_FS + profileGLSL, fragment: { lights_fragment_maps: localLight, map_fragment: 'diffuseColor.rgb = bodyShade();', roughnessmap_fragment: 'float roughnessFactor = gR;', metalnessmap_fragment: 'float metalnessFactor = gM;', emissivemap_fragment: 'totalEmissiveRadiance += gEm;', lights_physical_fragment: '#include <lights_physical_fragment>\n material.clearcoat *= gCoat;' } });
+    this.matGlass = hook(new THREE.MeshPhysicalMaterial({ color: 0x091017, ior: 1.62, roughness: .069, metalness: .045, transparent: true, opacity: .74, depthWrite: false, envMapIntensity: 1.2 }), { key: 'carglass', uniforms: this.u, vpars: 'attribute vec2 aQ; varying vec3 vP; varying vec2 vQ; varying vec3 vN0;', vertex: { begin_vertex: 'vec3 transformed = position; vP = position; vQ = aQ; vN0 = normal;' }, fpars: REGION + profileGLSL, fragment: { lights_fragment_maps: localLight, map_fragment: "\n  vec2 gg = glassR(); if (gg.x < .5 || gg.x > 1.5) discard;\n  float fr = pow(1. - clamp(abs(dot(normalize(vViewPosition), normalize(vNormal))),0.,1.), 3.);\n  bool windscreen = vQ.y > 5. && vQ.x < uGH.y;\n  float frit = 1. - smoothstep(.003, .018, gg.y);\n  diffuseColor.a = mix(windscreen ? .66 : .87, .99, max(fr, frit));\n  diffuseColor.rgb *= 1. - .79 * frit;\n  if (vQ.y > 5. && !windscreen) {\n    float wire = abs(fract(vQ.x * 26.) - .5);\n    float vis = (1. - smoothstep(.005,.021,fwidth(vQ.x))) * (1. - smoothstep(.012,.042,wire));\n    diffuseColor.rgb += vec3(.05,.018,.006) * vis;\n  }\n" } });
+    this.matPaint = new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .04, side: THREE.DoubleSide }); const add = (geo, mat, cast = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = cast; o.receiveShadow = true; this.shell.add(o); return o; }; this.shell = new THREE.Group(); this.group.add(this.shell); 
+    this.body = add(g.body, this.matBody);
+    this.body.onBeforeRender = () => {
+      if (this.dc || this.inShowroom) {
+        const p = this.group.position;
+        horizon.update(p.x, p.y+1.1, p.z);
+      }
+    }; this.trimP = add(g.paint, this.matPaint); this.plastic = add(g.plastic, m.plastic); this.chrome = add(g.chrome, m.chrome, false); this.inner = add(g.inner, m.inner, false); this.driver = add(g.driver, m.driver, false); const mi = cockpit ? hook(new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: .8 }), { key: 'carinner', uniforms: { uIn: this.u.uIn, uWheelX:{ value:g.dash[0] }, uDashTop:{ value:g.dash[1]+.055 } }, 
+    vpars: 'varying vec3 vCabin;',
+    vertex: { begin_vertex: 'vec3 transformed = position; vCabin = position;' },
+    fpars: HASH + 'uniform float uIn, uDashTop, uWheelX; varying vec3 vCabin;',
+    fragment: { map_fragment: "\n  vec3 p = vCabin;\n  float grain = h21(floor((p.xz + p.y * vec2(.39, .91)) * 980.));\n  diffuseColor.rgb *= .77 + .40 * grain;\n  if (p.y < .21) {\n    float r = length(p.xy);\n    if (r > .148) {\n      if (p.y > .148 && abs(p.x) < .009) diffuseColor.rgb = vec3(.74,.22,.042);\n      float seam = 1. - smoothstep(.001,.002,abs(r-.159));\n      diffuseColor.rgb += vec3(.145,.045,.012)*seam*step(.23, fract(atan(p.x,p.y)*167.));\n    } else if (r > .055) {\n      diffuseColor.rgb *= vec3(3.5,3.8,4.1);\n      if (abs(p.x) > .065 && abs(p.x) < .126 && abs(p.y) < .012)\n        diffuseColor.rgb *= .19 + .47 * step(.87,fract(p.x * 48.));\n    } else {\n      diffuseColor.rgb += vec3(.23) * (1. - smoothstep(.001,.002, abs(r-.043)));\n      if (abs(p.x) < .022 && abs(p.y + abs(p.x)*.65 - .006) < .003)\n        diffuseColor.rgb = vec3(.41,.48,.55);\n    }\n  } else {\n    float edge = abs(p.y - uDashTop + .042);\n    float piping = (1. - smoothstep(.001,.003,edge)) * step(.212,abs(p.x-uWheelX));\n    float stitch = (1.-smoothstep(.0004,.0013,abs(edge-.008))) * step(.36,fract(p.x*105.));\n    diffuseColor.rgb += vec3(.13,.15,.17)*piping + vec3(.13,.054,.016)*stitch;\n    float twill = sin((p.x + p.y*.55)*1420.) * sin((p.y-p.x*.55)*1420.);\n    diffuseColor.rgb *= 1. + .2*twill*(1. - smoothstep(.04,.05,edge));\n    diffuseColor.rgb *= mix(.54,1.,smoothstep(uDashTop-.12,uDashTop,p.y));\n  }\n", emissivemap_fragment: 'totalEmissiveRadiance += uIn * diffuseColor.rgb * vec3( .95, 1., 1.08 ) * ( .5 + 1.3 * max( 0., inverseTransformDirection( normal, viewMatrix ).y ) );' } }) : m.inner; if (cockpit) this.inner.material = mi; this.sw = add(g.steer, mi, false); this.sw.position.set(...g.wheelPos); this.sw.rotation.x = -.42; this.sw.rotation.order = 'XZY'; this.glass = add(g.body, this.matGlass, false); this.glass.renderOrder = 6; this.glass.receiveShadow = false;
     const pg = new THREE.PlaneGeometry(.44, .14); this.pm = new THREE.MeshStandardMaterial({ roughness: .4 }); this.pf = add(pg, this.pm, false); this.pf.position.set(...g.plateF); this.pf.rotation.y = Math.PI; this.pr = add(pg, this.pm, false); this.pr.position.set(...g.plateR); if (S.mid || spec.id === 'r') this.pf.visible = false;
-    this.wheels = []; this.rimMat = new THREE.MeshStandardMaterial({ metalness: .85, roughness: .28, side: THREE.DoubleSide }); this.calMat = new THREE.MeshStandardMaterial({ roughness: .4 }); this.apply(cfg);
+    this.wheels = []; 
+    this.rimMat = hook(new THREE.MeshStandardMaterial({ metalness: .79, roughness: .217, side: THREE.DoubleSide }), {
+      key: 'machinedRim', vpars:'varying vec3 vRim; varying vec3 vAxle;',
+      vertex: { begin_vertex:'vec3 transformed = position; vRim = position; vAxle = normal;' },
+      fpars: 'varying vec3 vRim; varying vec3 vAxle;' + profileGLSL, uniforms: { uProfile: horizon.uniform },
+      fragment: { lights_fragment_maps: localLight, map_fragment: `
+        float r = length(vRim.yz);
+        float face = smoothstep(.43,.91,abs(normalize(vAxle).x)) * step(.025,vRim.x);
+        diffuseColor.rgb *= mix(.085,.93,face);
+        if (r < .026) diffuseColor.rgb = vec3(.024,.030,.035);
+        if (r > .21) diffuseColor.rgb += vec3(.08) * face;
+      ` }
+    }); this.calMat = new THREE.MeshStandardMaterial({ roughness: .4 }); this.apply(cfg);
     const tr = spec.W / 2 - spec.tyre[0] / 2000 - .035, tf = spec.W / 2 - (spec.tyreF || spec.tyre)[0] / 2000 - .035; this.wx = [-tf, tf, -tr, tr]; this.wz = [g.zf, g.zf, g.zr, g.zr]; this.rest = [B.rf, B.rf, B.rr, B.rr];
     for (let i = 0; i < 4; i++) { const w = new THREE.Group(), sp = new THREE.Group(), t = i < 2 ? spec.tyreF || spec.tyre : spec.tyre, wg = wheelGeo(t, cfg.rim | 0); const mk = (ge, ma, p) => { const o = new THREE.Mesh(ge, ma); o.castShadow = ma !== m.disc; o.receiveShadow = true; p.add(o); return o; }; const ty = mk(wg.tyre, m.tyre, sp), ri = mk(wg.rim, this.rimMat, sp); mk(wg.disc, m.disc, sp); const ca = mk(wg.cal, this.calMat, w); ca.rotation.x = i < 2 ? .5 : -.5 + Math.PI * 0; if (i % 2 === 0) { sp.scale.x = -1; ca.scale.x = -1; } w.add(sp); w.position.set(this.wx[i], this.rest[i], this.wz[i]); this.group.add(w); this.wheels.push({ w, sp, ri }); }
     if (cockpit) this.dash();
   }
   apply(cfg) {
-    this.cfg = { c: this.spec.col, c2: 0x101215, f: 0, rim: 0, livery: 0, ...cfg }; const c = this.cfg; this.u.uC.value.set(c.c); this.u.uC2.value.set(c.c2); this.u.uFin.value = c.f; this.u.uLiv.value = c.livery; const p = this.matPaint; p.color.set(c.c); p.metalness = [.25, .72, .1, .55][c.f] ?? .3; p.roughness = [.42, .36, .62, .3][c.f] ?? .4; p.clearcoat = c.f === 2 ? 0 : 1; this.rimMat.color.set(RIMC[c.rim] ?? RIMC[0]); this.calMat.color.set(CALC[(c.c >> 4) % 4]); const t = plate(c.plate || '地平·HW88'); this.pm.map = t; this.pm.needsUpdate = true;
+    this.cfg = { c: this.spec.col, c2: 0x101215, f: 0, rim: 0, livery: 0, ...cfg }; const c = this.cfg; this.u.uC.value.set(c.c); this.u.uC2.value.set(c.c2); this.u.uFin.value = c.f; this.u.uLiv.value = c.livery; const p = this.matPaint; p.color.set(c.c); p.metalness = [.37, .72, .1, .55][c.f] ?? .3; p.roughness = [.31, .27, .62, .24][c.f] ?? .4; p.clearcoat = c.f === 2 ? 0 : 1; this.rimMat.color.set(RIMC[c.rim] ?? RIMC[0]); this.calMat.color.set(CALC[(c.c >> 4) % 4]); const t = plate(c.plate || '地平·HW88'); this.pm.map = t; this.pm.needsUpdate = true;
     if (this.wheels.length) for (let i = 0; i < 4; i++) { const t2 = i < 2 ? this.spec.tyreF || this.spec.tyre : this.spec.tyre; this.wheels[i].ri.geometry = wheelGeo(t2, c.rim | 0).rim; }
   }
-  dash() { const c = this.dc = document.createElement('canvas'); c.width = 384; c.height = 128; this.dt = new THREE.CanvasTexture(c); this.dt.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(.27, .09), new THREE.MeshBasicMaterial({ map: this.dt })); m.position.set(this.g.dash[0], this.g.dash[1] + .128, this.g.dash[2]); m.rotation.x = -.25; this.shell.add(m); this.dashM = m; m.visible = false; }
-  drawDash(kmh, gear, rpm, max, lum = 3) { if (!this.dc) return; const g = this.dc.getContext('2d'); g.fillStyle = '#05080c'; g.fillRect(0, 0, 384, 128); const n = 32, k = rpm / max; for (let i = 0; i < n; i++) { g.fillStyle = i / n < k ? (i > n * .86 ? '#ff3b30' : i > n * .7 ? '#ffb020' : '#35e0c0') : '#17212b'; g.fillRect(12 + i * 11.3, 10, 8.5, 20); } g.fillStyle = '#fff'; g.font = '700 74px Arial'; g.textAlign = 'right'; g.fillText(kmh | 0, 210, 108); g.font = '400 22px Arial'; g.textAlign = 'left'; g.fillStyle = '#9fb3c4'; g.fillText('km/h', 218, 106); g.fillStyle = '#ffb020'; g.font = '700 66px Arial'; g.fillText(gear, 316, 106); this.dt.needsUpdate = true; this.dashM.material.color.setScalar(lum); }
-  setCockpit(on) { this.driver.visible = !on; if (this.dashM) this.dashM.visible = on; this.matGlass.opacity = on ? .12 : .74; this.glass.visible = !on; }
+  dash() { const c = this.dc = document.createElement('canvas'); c.width = 768; c.height = 256; this.dt = new THREE.CanvasTexture(c); this.dt.colorSpace = THREE.SRGBColorSpace; this.dt.generateMipmaps = false; this.dt.minFilter = THREE.LinearFilter; const m = new THREE.Mesh(new THREE.PlaneGeometry(.327, .109), new THREE.MeshBasicMaterial({ map: this.dt })); m.position.set(this.g.dash[0], this.g.dash[1] + .087, this.g.dash[2] - .028); m.rotation.x = -.25; this.shell.add(m); this.dashM = m; m.visible = false; }
+  drawDash(kmh, gear, rpm, max, lum = 3) {
+  if (!this.dc) return;
+  this.dashM.material.color.setScalar(lum);
+  const stamp = performance.now();
+  if (stamp - this.lastDash < 33) return;
+  this.lastDash = stamp;
+  const c = this.dc.getContext('2d'), speed = Math.max(0, Math.round(kmh));
+  const ratio = Math.max(0, Math.min(1, rpm / max));
+  const lamp = ratio > .9 ? '#ff3432' : '#ff9842';
+  c.save();
+  c.scale(2,2);
+  const bg = c.createLinearGradient(0,0,0,128);
+  bg.addColorStop(0,'#202a37'); bg.addColorStop(.69,'#080e16'); bg.addColorStop(1,'#171f27');
+  c.fillStyle = bg; c.fillRect(0,0,384,128);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  function gauge(cx, f, accent) {
+    const a0 = .78*Math.PI, arc = 1.44*Math.PI;
+    function ring(r,w,a,b,color) {
+      c.beginPath(); c.arc(cx,65,r*.82,a0+a*arc,a0+b*arc); c.lineWidth=w; c.strokeStyle=color; c.stroke();
+    }
+    ring(55,1.4,0,1,'#748999');
+    ring(48,5,0,1,'#344451');
+    if (f > .001) ring(48,5,0,f,accent);
+    if (cx < 190) ring(55,3,.87,1,'#ff4130');
+    for (let i=0;i<=32;i++) ring(41,i%4===0 ? 8 : 3,i/32,i/32+.005,'#f7fbff');
+  }
+  gauge(91,ratio,lamp);
+  gauge(293,Math.min(speed/330,1),'#53ebdf');
+  c.fillStyle='#fff'; c.font='italic 700 58px Arial'; c.fillText(speed,188,60);
+  c.font='700 39px Arial'; c.fillText(gear,91,65);
+  c.font='700 19px Arial'; c.fillText(Math.round(rpm/10)*10,293,65);
+  c.fillStyle='#b7d6e9'; c.font='700 14px Arial'; c.fillText('KM/H',192,102); c.fillText('RPM',293,90); c.fillText('GEAR',91,101);
+  c.restore(); this.dt.needsUpdate = true;
+}
+  setCockpit(on) { this.cock = on; this.driver.visible = !on; if (this.dashM) this.dashM.visible = on; this.matGlass.opacity = on ? .12 : .74; this.glass.visible = !on; }
   // o: 组局部姿态数据：wheel[i]={hy(轮心车身系y, 相对 CG),steer,rot}，cgh
-  pose(sim) { const c = sim.cgh; for (let i = 0; i < 4; i++) { const h = sim.wh[i], w = this.wheels[i]; w.w.position.y = h.hy + c; w.w.rotation.y = -h.steer; w.sp.rotation.x = -h.rot; } this.sw.rotation.z = -(sim.st || 0) * 9; }
+  pose(sim) { if (this.dc) horizon.terrain(sim.ground); const c = sim.cgh; for (let i = 0; i < 4; i++) { const h = sim.wh[i], w = this.wheels[i]; w.w.position.y = h.hy + c; w.w.rotation.y = -h.steer; w.sp.rotation.x = -h.rot; } this.sw.rotation.z = -(sim.st || 0) * 9; }
   poseNet(steer, dist, dt) { for (let i = 0; i < 4; i++) { const w = this.wheels[i]; w.w.rotation.y = i < 2 ? -steer : 0; w.sp.rotation.x -= dist / this.rest[i]; w.w.position.y = this.rest[i]; } this.sw.rotation.z = -steer * 9; }
   lights(head, brake, rev) { this.u.uHead.value = head; this.u.uBrake.value += (brake - this.u.uBrake.value) * .4; this.u.uRev.value = rev; }
-  lod(d) { const g = d > 90 ? this.g.low : this.g.body; if (this.body.geometry !== g) { this.body.geometry = this.glass.geometry = g; } const n = d < 60; this.chrome.visible = this.inner.visible = this.sw.visible = n; if (!this.cock) this.driver.visible = n; }
-  dispose() { this.group.removeFromParent(); this.matBody.dispose(); this.matGlass.dispose(); this.matPaint.dispose(); this.rimMat.dispose(); this.calMat.dispose(); this.pm.dispose(); }
+  lod(d) { this.inShowroom = d === 1 || d === 5; const g = d > 90 ? this.g.low : this.g.body; if (this.body.geometry !== g) { this.body.geometry = this.glass.geometry = g; } const n = d < 60; this.chrome.visible = this.inner.visible = this.sw.visible = n; if (!this.cock) this.driver.visible = n; }
+  dispose() { this.group.removeFromParent(); this.matBody.dispose(); this.matGlass.dispose(); this.matPaint.dispose(); this.rimMat.dispose(); this.calMat.dispose(); this.pm.dispose();
+    this.pf.geometry.dispose();
+    if (this.dashM) {
+      this.dashM.geometry.dispose(); this.dashM.material.dispose();
+      this.dt.dispose(); this.inner.material.dispose();
+    } }
 }
 // ---- 车流：同一套车身几何的实例化简版（每车型 2 次绘制） ----
 export class TrafficMesh {
