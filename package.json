@@ -1,0 +1,23 @@
+{
+  "name": "horizon-way",
+  "version": "1.0.0",
+  "private": true,
+  "description": "地平线之路 HORIZON WAY - 网页版多人联机开放世界赛车",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tools/test-physics.mjs && node tools/test-server.mjs",
+    "build:pages": "node tools/build-pages.mjs",
+    "test:p2p": "node tools/build-pages.mjs && node tools/test-p2p.mjs"
+  },
+  "dependencies": {
+    "three": "0.172.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "peerjs": "1.5.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
