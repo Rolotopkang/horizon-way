@@ -11,6 +11,35 @@ class Game {
   constructor() { this.started = false; this.cars = new Map(); this.players = new Map(); this.room = null; this.race = null; this.gps = null; this.thumbs = {}; this.gone = new Set(); this.acc = 0; this.sendT = 0; this.head = 'auto'; }
   get isHost() { return !this.room || this.room.host === this.net.id; }
 
+
+  lightMode() { return this.pf.d.set.lightMode || 'sunset'; }
+  setLight(mode) {
+    this.pf.d.set.lightMode = mode;
+    this.pf.save();
+    this.sky.first = true;
+    this.world.post.exp = null;
+    document.querySelectorAll('[data-light]').forEach(b=>{
+      const sel=b.dataset.light===mode;
+      b.classList.toggle('on',sel);
+      b.setAttribute('aria-pressed',String(sel));
+    });
+  }
+  // A separate preview car sits above the bay. Never move the physics car to frame the menu.
+  coastPreview(on) {
+    if (this.showcar) {
+      this.showcar.model.dispose();
+      this.showcar = null;
+      this.jump = 1;
+    }
+    if(!on) return;
+    const car = this.showcar = new Car(this,'display',this.pf.netCar(),{up:this.pf.car.up});
+    const r=this.router.roads[this.router.byId.get('windy')].p;
+    const i=3*Math.floor(r.length/3*.755), yaw=Math.atan2(r[i+3]-r[i],r[i+5]-r[i+2]);
+    car.sim.place(r[i]+Math.cos(yaw)*1.6,r[i+2]-Math.sin(yaw)*1.6,yaw,r[i+1]+.8);
+    car.sim.in.hand=car.sim.in.brk=1; for(let n=0;n<360;n++) car.sim.step(1/240);
+    car.hold(); car.render(1,0); car.model.lod(1); car.model.lights(1,0,0);
+    this.jump=1; this.pan=0;
+  }
   async boot() {
     const ld = h(`<div id="load">${LOGO()}<div class="bar"><i></i></div><p>正在连接世界…</p></div>`); document.body.append(ld); const bar = ld.querySelector('i'), tx = ld.querySelector('p'); const prog = (p, t) => { bar.style.width = (p * 100).toFixed(0) + '%'; if (t) tx.textContent = t; };
     try {
@@ -29,14 +58,14 @@ class Game {
   // 首次载入时用引擎实拍推荐赛道与地标缩略图
   async shoot() {
     const w = this.world, c = this.camera, cv = document.createElement('canvas'); cv.width = 264; cv.height = 150; const x = cv.getContext('2d'); const shot = (id, p, t, fov = 50) => { const gy = this.ground.at(p[0], p[2], 1e9, {}).h; c.position.set(p[0], Math.max(p[1], gy + 1.6), p[2]); c.lookAt(...t); c.fov = fov; c.updateProjectionMatrix(); w.settle(); w.sky.first = true; w.post.exp = null; for (let i = 0; i < 2; i++) w.frame(.016, c.position, 0); const W = CANVAS.width, H = CANVAS.height, r = Math.max(cv.width / W, cv.height / H); x.drawImage(CANVAS, (cv.width - W * r) / 2, (cv.height - H * r) / 2, W * r, H * r); this.thumbs[id] = cv.toDataURL('image/jpeg', .82); };
-    this.act.beams.visible = false; this.sky.tod = 8.6; const along = (id, eid, f, up, back = 26) => { const t = trackOf(this.router, this.events.find((e) => e.id === eid)), i = t.id(Math.round(t.n * f)), j = t.id(i + 14), s = back / 26; shot(id, [t.x[i] - t.tx[i] * back + t.tz[i] * 7 * s, t.y[i] + up, t.z[i] - t.tz[i] * back - t.tx[i] * 7 * s], [t.x[j], t.y[j], t.z[j]], 58); };
+    this.act.beams.visible = false; this.sky.tod = 17.4; const along = (id, eid, f, up, back = 26) => { const t = trackOf(this.router, this.events.find((e) => e.id === eid)), i = t.id(Math.round(t.n * f)), j = t.id(i + 14), s = back / 26; shot(id, [t.x[i] - t.tx[i] * back + t.tz[i] * 7 * s, t.y[i] + up, t.z[i] - t.tz[i] * back - t.tx[i] * 7 * s], [t.x[j], t.y[j], t.z[j]], 58); };
     const L = [['lake', .36, 16, 40], ['cliff', .72, 13, 34], ['forest', .3, 6, 22], ['coast', .55, 12, 34], ['canyon', .32, 9, 28], ['ringrace', .2, 20, 40], ['nlrace', .3, 14, 34], ['drag', .3, 12, 30]]; for (const [id, f, up, b] of L) { along(id, id, f, up, b); await new Promise((r) => setTimeout(r, 0)); }
     for (const [id, d, a, up, ty, fov] of [['obs', 95, .9, 26, 10, 46], ['castle', 150, 2.4, 40, 16, 44], ['windy', 210, 2.2, 46, 18, 46], ['canyon', 190, .5, 44, 6, 52]]) { const l = this.act.places.find((q) => q.id === id), y = this.ground.terrain(l.x, l.z); shot(id === 'canyon' ? 'canyon_l' : id, [l.x + Math.cos(a) * d, y + up, l.z + Math.sin(a) * d], [l.x, y + ty, l.z], fov); await new Promise((r) => setTimeout(r, 0)); } this.act.beams.visible = true; w.sky.first = true; w.post.exp = null;
   }
 
   // ---------- 车辆 ----------
   spawn() {
-    const p = this.pf.d, cfg = this.pf.netCar(); this.me = new Car(this, 'player', cfg, { name: p.name, id: 'me', up: this.pf.car.up }); this.cars.set('me:0', this.me); let s = p.pos; if (!s || !Number.isFinite(s[0] + s[1] + s[2])) { const r = this.router.roads[this.router.byId.get('coast')], n = r.p.length / 3, i = Math.round(n * .2) * 3; s = [r.p[i], r.p[i + 2], Math.atan2(-(r.p[i + 3] - r.p[i]), -(r.p[i + 5] - r.p[i + 2]))]; const o = 6.9; s[0] += Math.cos(s[2]) * o; s[1] -= Math.sin(s[2]) * o; } this.me.sim.place(s[0], s[1], s[2], s[3] ?? 1e9); this.me.hold(); this.me.render(1, 0); this.audio.setCar(this.me.spec); }
+    const p = this.pf.d, cfg = this.pf.netCar(); this.me = new Car(this, 'player', cfg, { name: p.name, id: 'me', up: this.pf.car.up }); this.cars.set('me:0', this.me); let s = p.pos; if (!s || !Number.isFinite(s[0] + s[1] + s[2])) { const r = this.router.roads[this.router.byId.get('windy')], n = r.p.length / 3, i = Math.round(n * .706) * 3; s = [r.p[i], r.p[i + 2], Math.atan2(-(r.p[i + 3] - r.p[i]), -(r.p[i + 5] - r.p[i + 2]))]; const o = 1.83; s[0] += Math.cos(s[2]) * o; s[1] -= Math.sin(s[2]) * o; } this.me.sim.place(s[0], s[1], s[2], s[3] ?? 1e9); this.me.hold(); this.me.render(1, 0); this.audio.setCar(this.me.spec); }
   savePos() { const s = this.me?.sim; if (s && !this.race && s.R[4] > .7) { this.pf.d.pos = [s.pos[0], s.pos[2], s.yaw, s.pos[1] + 1].map((v) => Math.round(v * 100) / 100); this.pf.save(); } }
   applyCar(swap) {
     const p = this.pf, cfg = p.netCar(), m = this.me; if (cfg.id !== m.spec.id) { const s = m.sim, st = [s.pos[0], s.pos[2], s.yaw, s.pos[1] + 1.5]; m.dispose(); const c = this.me = new Car(this, 'player', cfg, { name: p.d.name, id: m.id, up: p.car.up }); this.cars.set(m.key, c); c.sim.place(...st); c.hold(); c.render(1, 0); c.hidden = m.hidden; this.audio.setCar(c.spec); this.applySet(); this.rig.snap(); }
@@ -69,7 +98,7 @@ class Game {
     on('race.cancel', (m) => { this.menu.uninvite(); this.hud.toast('赛事已取消', m.why, 'flag'); }); on('race.start', (m) => this.beginRace(m)); on('race.finish', (m) => { const r = this.race; if (r && m.id !== n.id) { r.fin.set(m.id, m.time); this.hud.chat('', `${m.name} 已冲线`, 1); } }); on('race.quit', (m) => { if (m.id !== n.id) this.race?.quit.add(m.id); }); on('race.end', (m) => this.endRace(m));
     on('down', () => { const why = P2P ? '房主已离开，或连接中断' : '与服务器的连接已断开'; this.wait?.no(new Error(why)); const code = this.room?.code; for (const k of [...this.cars.keys()]) if (this.cars.get(k).kind === 'remote') this.drop(k); if (this.race) { this.stopRace(); this.hud.toast('赛事已中断', why, 'flag'); } if (this.started) this.hud?.chat('', P2P ? why + '，正在恢复房间…' : '连接已断开，正在重连…', 1); this.reconnect(code); });
   }
-  reconnect(code, n = 0) { clearTimeout(this.rt); this.rt = setTimeout(async () => { try { await this.net.connect(this.me4()); if (this.started) { const e = this.env, env = e && { tod: this.sky.tod, weather: e.weather, season: e.season, auto: e.auto, speed: e.rate * 100 }; let back = true; try { await this.enter({ t: 'join', code, claim: true, env }); } catch { back = false; await this.enter({ t: 'create', pub: false, env }); } this.hud.chat('', !P2P ? '已重新连接' : !back ? '未能回到原房间，已转为单人房间' : this.isHost ? '你已接替为房主，房间号不变' : '已回到房间', 1); } } catch { this.reconnect(code, n + 1); } }, Math.min(8000, 700 * 1.7 ** n)); }
+  reconnect(code, n = 0) { clearTimeout(this.rt); this.rt = setTimeout(async () => { try { await this.net.connect(this.me4()); if (this.started) { const e = this.env, env = e && { tod: this.tod, weather: e.weather, season: e.season, auto: e.auto, speed: e.rate * 100 }; let back = true; try { await this.enter({ t: 'join', code, claim: true, env }); } catch { back = false; await this.enter({ t: 'create', pub: false, env }); } this.hud.chat('', !P2P ? '已重新连接' : !back ? '未能回到原房间，已转为单人房间' : this.isHost ? '你已接替为房主，房间号不变' : '已回到房间', 1); } } catch { this.reconnect(code, n + 1); } }, Math.min(8000, 700 * 1.7 ** n)); }
   enter(msg) { return new Promise((ok, no) => { this.wait?.no(new Error('已取消')); const t = setTimeout(() => this.wait?.no(new Error('服务器没有响应')), P2P ? 90e3 : 6000), end = (f) => (v) => { clearTimeout(t); this.wait = null; f(v); }; this.wait = { ok: end(ok), no: end(no) }; this.net.send(msg); }); }
   async start(mode, keep, code) {
     this.audio.init(); if (!this.net.ready) { clearTimeout(this.rt); await this.net.connect(this.me4()); } if (this.race) this.stopRace();
@@ -98,7 +127,7 @@ class Game {
   // ---------- 设置与操作 ----------
   quality() { this.world.quality(this.pf.d.set.q); }
   applySet() { const s = this.pf.d.set, a = this.audio; a.vol = { master: s.master, sfx: s.sfx, music: s.music }; a.apply(); this.me.sim.assist = { abs: s.abs, tcs: s.tcs, stab: s.stab, auto: s.auto }; this.traffic.on = !!s.traffic && !this.race && !this.preview; this.hud.hint(); }
-  onMenu(open, tab) { this.input.enabled = !open; this.input.k = {}; this.hud.show(!open && !this.photo); const g = open && tab === 'garage'; if (!g && this.preview) { this.preview.model.dispose(); this.preview = null; this.jump = 1; } this.traffic.on = !!this.pf.d.set.traffic && !this.race && !g; this.me.hidden = g; this.rig.orb.on = g || !!this.photo || (open && tab === 'home'); if (g) { if (!this.gsOn) { Object.assign(this.rig.orb, { yaw: 2.5, pit: .14, d: 6.6, fov: 42, ty: 0 }); this.jump = 1; } } else if (tab === 'home' && open) Object.assign(this.rig.orb, { yaw: 2.55, pit: .1, d: 6.4, fov: 46, ty: .25 }); this.gsOn = g; this.rig.snap(); this.rig.fov = null; }
+  onMenu(open, tab) { this.input.enabled = !open; this.input.k = {}; this.hud.show(!open && !this.photo); const g = open && tab === 'garage', bay=open&&tab==='home'; this.coastPreview(bay); this.act.beams.visible=!bay; if (!g && this.preview) { this.preview.model.dispose(); this.preview = null; this.jump = 1; } this.traffic.on = !!this.pf.d.set.traffic && !this.race && !g && !bay; this.me.hidden = g || bay; this.rig.orb.on = g || !!this.photo || (open && tab === 'home'); if (g) { if (!this.gsOn) { Object.assign(this.rig.orb, { yaw: 2.5, pit: .14, d: 6.6, fov: 42, ty: 0 }); this.jump = 1; } } else if (tab === 'home' && open) Object.assign(this.rig.orb, { yaw: 2.325, pit: .108, d: 6.75 + (this.me.spec.L-4.25)*.78, fov: 40, ty: .44 }); this.gsOn = g; this.rig.snap(); this.rig.fov = null; }
   setPhoto(v) { this.photo = v; this.rig.orb.on = v; this.hud.show(!v); this.ph?.remove(); if (!v) { this.rig.snap(); this.rig.fov = null; return; } const o = this.rig.orb; Object.assign(o, { yaw: 2.6, pit: .12, d: 6.5, fov: 45, ty: 0 }); const e = this.ph = h(`<div class="pn photo"><b>${ic('cam', 18)} 拍照模式</b><label>视野 <input type="range" min="18" max="90" value="45" data-k="fov"></label><label>高度 <input type="range" min="-.4" max="3" step=".05" value="0" data-k="ty"></label><button class="btn p sm" data-s>保存照片</button><button class="btn sm" data-x>退出 P</button></div>`); UI.append(e); e.querySelectorAll('input').forEach((i) => { i.oninput = () => { o[i.dataset.k] = +i.value; }; }); e.querySelector('[data-x]').onclick = () => this.setPhoto(false); e.querySelector('[data-s]').onclick = () => { this.snap = 1; }; }
   action(a, e) {
     const M = this.menu, H = this.hud; if (H.chatting) return; if (a === 'menu') { if (this.photo) return this.setPhoto(false); if (M.dlg) return M.closeDlg(); if (M.open) { if (M.tab === 'home') return; return this.started ? M.close() : M.home(); } return this.race && this.race.state !== 'done' ? M.pause() : M.show('map'); }
@@ -109,7 +138,11 @@ class Game {
 
   // ---------- 主循环 ----------
   frame(t) {
-    if (!this.last) this.last = t - 16; const raw = t - this.last; this.last = t; const dt = clamp(raw / 1000, .001, .1), me = this.me, s = me.sim, race = this.race, net = this.net, w = this.world, M = this.menu; if (this.started && !M.open) w.tune(raw); const env = this.env; if (env) this.sky.tod = ((env.tod0 + (net.now - env.t0) / 1000 * env.rate) % 24 + 24) % 24; const frozen = this.photo && this.players.size < 2;
+    if (!this.last) this.last = t - 16; const raw = t - this.last; this.last = t; const dt = clamp(raw / 1000, .001, .1), me = this.me, s = me.sim, race = this.race, net = this.net, w = this.world, M = this.menu; if (this.started && !M.open) w.tune(raw); const env = this.env; /* tod 是房间时间；sky.tod 会被本机光照锁定，不能拿去同步 */ if (env) this.tod = this.sky.tod = ((env.tod0 + (net.now - env.t0) / 1000 * env.rate) % 24 + 24) % 24; const light=this.lightMode();
+    this.sky.grade=light;
+    if(light!=='live') this.sky.tod=light==='sunset'?18.58:15.3;
+    else if(!env) this.sky.tod=8.6;
+    const frozen = this.photo && this.players.size < 2;
     // 输入
     const drive = this.started && !M.open && !this.photo && !(race && race.state === 'grid'); this.input.drive(s, dt, drive); if (race?.state === 'done') { s.in.nitro = 0; }
     // 物理：玩家与本机 AI
@@ -118,9 +151,15 @@ class Game {
     const a = this.acc / DT; for (const c of this.cars.values()) c.render(c.sim ? a : 1, dt); for (const [k, c] of this.cars) if (c.kind === 'remote' && c.slot && c.net.stale > 4) this.drop(k);
     this.flags(me, race); for (const b of race?.bots || []) { race.adv(b); this.flags(b, race); }
     // 相机
-    const cam = this.camera, orb = this.rig.orb, home = M.open && M.tab === 'home'; let focus = me.pos; if (this.preview) { const p = this.preview.model.group, tg = { pos: p.position, q: p.quaternion, v: new THREE.Vector3(), spec: CAR[this.preview.id], d: me.d, model: this.preview.model, steer: 0 }; orb.yaw += dt * .1; this.preview.model.lights(G.uNight.value > .4 ? 1 : 0, 0, 0); this.preview.model.lod(5); this.rig.update(dt, tg, null); focus = p.position; } else { if (home) orb.yaw += dt * .035; if (race && race.state === 'grid' && race.elapsed < -3300) { orb.on = true; orb.d = 8.5; orb.pit = .16; orb.fov = 48; orb.ty = .2; orb.yaw = 2.7 + (race.elapsed + 7000) * .00022; this.intro = 1; } else if (this.intro) { this.intro = 0; orb.on = false; this.rig.snap(); this.rig.fov = null; } this.rig.update(dt, me, this.input); }
-    if (home || this.preview) cam.setViewOffset(innerWidth, innerHeight, innerWidth * (home ? -.17 : .025), home ? innerHeight * .02 : 0, innerWidth, innerHeight); else if (cam.view?.enabled) cam.clearViewOffset(); cam.updateProjectionMatrix(); if (this.jump) { this.jump = 0; w.settle(); }
-    const cock = this.rig.inside && !M.open && !this.photo; if (cock !== this.cock) { this.cock = cock; me.model.setCockpit(cock); } me.model.u.uIn.value = cock ? Math.max(.02, this.sky.envE || 0) : 0; if (cock) me.model.drawDash(Math.round(me.v.length() * 3.6), s.gear < 0 ? 'R' : s.gear, s.rpm, s.s.rl, lerp(3, .7, G.uNight.value)); this.fx.noRain = false;
+    const cam = this.camera, orb = this.rig.orb, home = M.open && M.tab === 'home'; let focus = me.pos;
+    if(home && this.showcar){
+      this.pan+=dt;
+      orb.yaw += Math.cos(this.pan*.20)*.016*dt;
+      this.rig.update(dt,this.showcar,null);
+      focus=this.showcar.pos;
+    } else if (this.preview) { const p = this.preview.model.group, tg = { pos: p.position, q: p.quaternion, v: new THREE.Vector3(), spec: CAR[this.preview.id], d: me.d, model: this.preview.model, steer: 0 }; orb.yaw += dt * .1; this.preview.model.lights(G.uNight.value > .4 ? 1 : 0, 0, 0); this.preview.model.lod(5); this.rig.update(dt, tg, null); focus = p.position; } else { if (home) orb.yaw += dt * .035; if (race && race.state === 'grid' && race.elapsed < -3300) { orb.on = true; orb.d = 8.5; orb.pit = .16; orb.fov = 48; orb.ty = .2; orb.yaw = 2.7 + (race.elapsed + 7000) * .00022; this.intro = 1; } else if (this.intro) { this.intro = 0; orb.on = false; this.rig.snap(); this.rig.fov = null; } this.rig.update(dt, me, this.input); }
+    if (home || this.preview) cam.setViewOffset(innerWidth, innerHeight, innerWidth * (home ? (innerWidth/innerHeight<1.25 ? -.116 : -.147) : .025), home ? -innerHeight * .035 : 0, innerWidth, innerHeight); else if (cam.view?.enabled) cam.clearViewOffset(); cam.updateProjectionMatrix(); if (this.jump) { this.jump = 0; w.settle(); }
+    const cock = this.rig.inside && !M.open && !this.photo; if (cock !== this.cock) { this.cock = cock; me.model.setCockpit(cock); } me.model.u.uIn.value = cock ? Math.max(.02, this.sky.envE || 0) : 0; if (cock) me.model.drawDash(Math.round(me.v.length() * 3.6), s.gear < 0 ? 'R' : Math.round(me.v.length()*3.6)<1 && s.in.thr<.05 ? 'N' : s.ev ? 'D' : s.gear, s.rpm, s.s.rl, lerp(3, .7, G.uNight.value)); this.fx.noRain = false;
     // 玩法
     if (this.started && !frozen) { this.skill.update(dt, me, this.nearCars()); this.act.update(dt, me, !!race); race?.update(dt); this.navigate(dt); const st = this.pf.d.st, v = me.v.length(); st.dist += v * dt; if (v * 3.6 > st.top && s.on > 1) st.top = v * 3.6; if ((this.svT = (this.svT || 0) + dt) > 6) { this.svT = 0; this.savePos(); this.checkAch(); } if (me.pos.y < -.9 || (this.ground.water(me.pos.x, me.pos.z) > me.pos.y + .2 && s.on < 4 && me.pos.y < this.ground.terrain(me.pos.x, me.pos.z) + 2)) { if ((this.sink = (this.sink || 0) + dt) > .9) { this.sink = 0; this.hud.toast('车辆落水', '已送回最近的道路', 'wave'); this.resetCar(); } } else this.sink = 0; if (s.R[4] < .25 && s.speed < 1.5) { if ((this.flip = (this.flip || 0) + dt) > 2.5) { this.flip = 0; this.resetCar(); } } else this.flip = 0; }
     // 车流、特效
@@ -130,7 +169,13 @@ class Game {
     const mute = !this.started || M.open; const f = cam.getWorldDirection(this._f ||= new THREE.Vector3()); this.audio.listener(cam.position, f); this.audio.update(s, { mute, inside: this.rig.inside, wet: G.uWet.value, rain: sk.snowing ? 0 : sk.w.rain, horn: this.input.hornOn && !mute }); this.voices(mute);
     // 上报
     if (this.players.size > 1 && (this.sendT -= dt) <= 0) { this.sendT = Math.max(-.02, this.sendT) + .05; const nt = net.now >>> 0; net.report(local.map((c) => c.state(nt))); }
-    const v = me.v.length(), blur = M.open || this.photo || document.hidden ? 0 : smooth(28, 95, v) * .075 + (s.nitroOn ? .03 : 0); this.fade = Math.max(0, (this.fade || 0) - dt * 2.6); w.post.final.uniforms.fade.value = 1 - this.fade; w.frame(dt, focus, blur); if (this.snap) { this.snap = 0; this.savePhoto(); } this.hud.update(dt);
+    const v = me.v.length(), blur = M.open || this.photo || document.hidden ? 0 : smooth(20, 90, v) * .055 + (s.nitroOn ? .03 : 0); this.fade = Math.max(0, (this.fade || 0) - dt * 2.6); w.post.final.uniforms.fade.value = 1 - this.fade; 
+    const hero=this.showcar||this.preview||me;
+    const shell=hero.model.group, dims=hero.spec||CAR[hero.id];
+    const along=(this._along ||= new THREE.Vector3()).set(0,0,1).applyQuaternion(shell.quaternion);
+    G.uFocus.value.copy(shell.position);
+    G.uFootprint.value.set(along.x,along.z,dims.W*.5,dims.L*.5);
+    w.frame(dt, focus, blur); if (this.snap) { this.snap = 0; this.savePhoto(); } this.hud.update(dt);
   }
   collide(dt, local) {
     const w = this.world; for (const c of local) { let f = c.sim.collide(dt, w.trunks); if (this.traffic.on) f = Math.max(f, this.traffic.hit(c.sim, dt)); if (f > 1) this.impact(c, f, c.sim.hits[0]); }

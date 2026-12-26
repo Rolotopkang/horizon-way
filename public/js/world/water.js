@@ -21,10 +21,25 @@ void main() {
   vec3 R = reflect( -V, N ); R.y = abs( R.y ) + .015; R = normalize( R ); vec3 sky = skyLUT( R );
   { vec2 q = R.xz / max( R.y, .06 ) * 1700. / 9000. + ( vW.xz ) / 9000. + uCloudOff; float cn = textureLod( uNoise, q, 1.5 ).r * .65 + textureLod( uNoise, q * 2.7, 1.5 ).g * .35; float cd = smoothstep( .63 - uCloud * .26, .85 - uCloud * .26, cn ) * smoothstep( .02, .2, R.y ); sky = mix( sky, skyLUT( normalize( vec3( R.x, .1, R.z ) ) ) * .8 + uSunCol * .022, cd * .75 ); }
   vec3 dayL = skyLUT( vec3( 0., 1., 0. ) ) * 1.9 + uSunCol * max( uSunDir.y, 0. ) * .20;
-  float dd = max( depth, 0. ); vec3 ab = uSea > .5 ? vec3( .42, .085, .06 ) : vec3( .5, .13, .12 ); vec3 bed = vec3( .55, .5, .38 ) * exp( -dd * 1.4 * ab ); vec3 scat = uSea > .5 ? vec3( .004, .052, .075 ) : vec3( .008, .045, .05 );
+  float dd = max( depth, 0. ); vec3 ab = uSea > .5 ? vec3( .42, .085, .06 ) : vec3( .5, .13, .12 ); vec3 bed = vec3( .55, .5, .38 ) * exp( -dd * 1.4 * ab ); vec3 scat = uSea > .5 ? vec3( .003, .070, .103 ) : vec3( .008, .045, .05 );
   vec3 body = ( bed * exp( -dd * ab ) + scat * ( 1. - exp( -dd * .32 ) ) * 1.15 ) * dayL;
   vec3 H = normalize( uSunDir + V ); float nh = max( dot( N, H ), 0. ), a = mix( .0016, .012, smoothstep( 50., 3000., dist ) ), dn = nh * nh * ( a - 1. ) + 1.; float spec = a / ( 3.1416 * dn * dn ) * .25 * F; float cs = 1. - smoothstep( .75, 1., uCloud );
   vec3 col = body * ( 1. - F ) + sky * F + uSunCol * min( spec, 60. ) * cs * smoothstep( 0., .03, uSunDir.y );
+  
+  float skim=(1.-smoothstep(.0,.48,V.y))*(1.-uFogGray);
+  float ripple=texture2D(uWaves,p*vec2(.031,.091)+vec2(.0,t*.01)).b;
+  float sweep=pow(max(0.,dot(normalize(R.xz),normalize(uSunDir.xz))),120.);
+  col+=uSunCol*skim*sweep*(.014+.083*smoothstep(.47,.62,ripple))*smoothstep(.015,.09,uSunDir.y);
+  col=mix(col,vec3(.016,.14,.21)*dayL,(1.-sweep)*skim*.25*smoothstep(1.,10.,depth));
+  // Low-angle silhouette reflected in the bay. The wave normal ripples the reflected outline.
+  vec2 island=vec2(3780.,-3032.)-p;
+  float travel=dot(island,R.xz);
+  if(travel>0. && travel<2000.) {
+    vec2 projected=vec2(abs(island.x*R.z-island.y*R.x),R.y*travel);
+    float coast=1.-smoothstep(.70,1.,length(projected/vec2(157.,87.)));
+    float tower=(1.-smoothstep(7.,11.,projected.x))*(1.-smoothstep(138.,148.,projected.y));
+    col=mix(col,col*.54+vec3(.015,.015,.017),max(coast,tower)*.80);
+  }
   float fm = texture2D( uNoise, p / 9. + t * .02 ).b * .6 + texture2D( uNoise, p / 31. - t * .012 ).g * .6; float band = uSea * ( smoothstep( 1.1, .05, depth ) * ( .55 + .6 * sin( depth * 4.6 + t * .9 + fm * 5. ) ) + smoothstep( .35, .0, depth ) ); band += ( 1. - uSea ) * smoothstep( .3, .0, depth ) * .4; float foam = clamp( band * smoothstep( .42, .72, fm + band * .25 ), 0., 1. ) * exp( -dist / 1800. );
   foam += uSea * smoothstep( .80, .93, texture2D( uNoise, p / 160. + t * .004 ).r * .5 + fm * .5 ) * .35 * exp( -dist / 700. ) * step( 4., depth );
   col = mix( col, vec3( .82 ) * dayL * .62, foam * .8 );

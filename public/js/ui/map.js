@@ -34,12 +34,49 @@ const TAU = Math.PI * 2; export class WorldMap {
   arrow(c, x, y, car, col, k, name, F) { const f = car.fwd(this._v ||= car.pos.clone()); const a = Math.atan2(f.x, -f.z); c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -9 * k); c.lineTo(6.5 * k, 7 * k); c.lineTo(0, 3.5 * k); c.lineTo(-6.5 * k, 7 * k); c.closePath(); c.fillStyle = col; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.6; c.stroke(); c.restore(); if (name) { c.font = `600 11px ${F}`; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(5,12,20,.85)'; c.strokeText(name, x, y - 15); c.fillStyle = '#fff'; c.fillText(name, x, y - 15); } }
   // 小地图：车头朝上旋转
   mini(cv, dt) {
-    const c = cv.getContext('2d'), W = cv.width, H = cv.height, G = this.g, me = G.me, race = G.race, sp = me.v.length(); this.ms = (this.ms || .5) + ((race ? .42 : .55) / (1 + sp / 55) - (this.ms || .5)) * Math.min(1, dt * 1.5); const s = this.ms * W / 260, f = me.fwd(this._w ||= me.pos.clone()), a = Math.atan2(f.x, -f.z), x = me.pos.x, z = me.pos.z, R = Math.hypot(W, H) * .8 / s; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#1b4a66'; c.fillRect(0, 0, W, H); const cy = H * .64; c.translate(W / 2, cy); c.rotate(-a); c.scale(s, s); c.translate(-x, -z); c.globalAlpha = .62; c.drawImage(this.base, -HALF, -HALF, SIZE, SIZE); c.globalAlpha = 1; c.lineJoin = c.lineCap = 'round'; const V = this.roads.filter((q) => q.b[0] < x + R && q.b[2] > x - R && q.b[1] < z + R && q.b[3] > z - R); for (const q of V) { c.strokeStyle = 'rgba(8,16,24,.75)'; c.lineWidth = q.w + 7; c.stroke(q.p); } for (const q of V) { c.strokeStyle = q.g ? '#aebccb' : race ? '#8d9cab' : q.c; c.lineWidth = q.w + 1.5; c.stroke(q.p); }
-    const line = (t, i0, i1, col, w) => { c.beginPath(); for (let i = i0; i <= i1; i += 1) { const j = t.id(i); c[i === i0 ? 'moveTo' : 'lineTo'](t.x[j], t.z[j]); } c.strokeStyle = col; c.lineWidth = w; c.stroke(); }; if (race) { const i = me.ri || 0; line(race.t, race.t.closed ? i - 30 : Math.max(0, i - 30), race.t.closed ? i + 180 : Math.min(race.t.n - 1, i + 180), '#ffb03a', 11); } else if (G.gps?.track) { const t = G.gps.track, i = G.gps.i || 0; line(t, i, Math.min(t.n - 1, i + 260), '#33e1f5', 9); }
-    const P2 = (wx, wz) => { const dx = (wx - x) * s, dz = (wz - z) * s, ca = Math.cos(a), sa = Math.sin(a); return [W / 2 + dx * ca + dz * sa, cy - dx * sa + dz * ca]; }; c.setTransform(1, 0, 0, 1, 0, 0); const k = W / 260, dot = (wx, wz, r, col, ed) => { let [px, py] = P2(wx, wz); const m = 9 * k; if (ed) { px = clamp(px, m, W - m); py = clamp(py, m, H - m); } else if (px < 0 || py < 0 || px > W || py > H) return; c.beginPath(); c.arc(px, py, r * k, 0, TAU); c.fillStyle = col; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.3 * k; c.stroke(); }; const A = G.act, pf = G.pf.d;
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height, G = this.g, me = G.me, race = G.race, sp = me.v.length(); this.ms = (this.ms || .5) + ((race ? .42 : .55) / (1 + sp / 55) - (this.ms || .5)) * Math.min(1, dt * 1.5); const s = this.ms * W / 260, f = me.fwd(this._w ||= me.pos.clone()), a = Math.atan2(f.x, -f.z), x = me.pos.x, z = me.pos.z, R = Math.hypot(W, H) * .8 / s; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); const cy = H * .64; c.translate(W / 2, cy); c.rotate(-a); c.scale(s, s); c.translate(-x, -z); c.globalAlpha = .18; c.drawImage(this.base, -HALF, -HALF, SIZE, SIZE); c.globalAlpha = 1; c.lineJoin = c.lineCap = 'round'; const V = this.roads.filter((q) => q.b[0] < x + R && q.b[2] > x - R && q.b[1] < z + R && q.b[3] > z - R); 
+    const scale = W / 260, drawWidth = q => clamp(q.w * s, (q.g ? 3.2 : 5) * scale, 10 * scale);
+    for (const q of V) {
+      c.lineWidth = (drawWidth(q) + 2.4 * scale) / s;
+      c.strokeStyle = 'rgba(5,9,14,.48)';
+      c.stroke(q.p);
+    }
+    for (const q of V) {
+      c.lineWidth = drawWidth(q) / s;
+      c.strokeStyle = q.g ? '#bfc4ca' : '#f3f2f0';
+      c.stroke(q.p);
+    }
+    const line = (t, i0, i1, col, w) => { c.beginPath(); for (let i = i0; i <= i1; i += 1) { const j = t.id(i); c[i === i0 ? 'moveTo' : 'lineTo'](t.x[j], t.z[j]); } 
+      c.strokeStyle = '#04202d'; c.lineWidth = (w + 2.3) * scale / s; c.stroke();
+      c.strokeStyle = col; c.lineWidth = w * scale / s; c.stroke(); }; if (race) { const i = me.ri || 0; line(race.t, race.t.closed ? i - 30 : Math.max(0, i - 30), race.t.closed ? i + 180 : Math.min(race.t.n - 1, i + 180), '#ff8a2c', 8); } else if (G.gps?.track) { const t = G.gps.track, i = G.gps.i || 0; line(t, i, Math.min(t.n - 1, i + 260), '#28fff1', 8); }
+    const P2 = (wx, wz) => { const dx = (wx - x) * s, dz = (wz - z) * s, ca = Math.cos(a), sa = Math.sin(a); return [W / 2 + dx * ca + dz * sa, cy - dx * sa + dz * ca]; }; c.setTransform(1, 0, 0, 1, 0, 0); const k = W / 260, dot = (wx, wz, r, col, ed) => { let [px, py] = P2(wx, wz); 
+      const dx = px - W/2, dy = py - cy, offset = cy - H/2, d = Math.hypot(dx, dy);
+      if (ed && d > 0) {
+        const projection = offset * dy / d, radius = W/2 - 26*k;
+        const t = Math.min(1, (Math.sqrt(radius*radius - offset*offset + projection*projection) - projection) / d);
+        px = W/2 + dx*t;
+        py = cy + dy*t;
+      } else if (dx*dx + (py - H/2)**2 > (W/2 - 5*k)**2) return;
+      c.beginPath(); c.arc(px, py, r * k, 0, TAU); c.fillStyle = col; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.3 * k; c.stroke(); }; const A = G.act, pf = G.pf.d;
     if (!race && A) { for (const m of A.marks) dot(m.x, m.z, m.star ? 5.5 : 4, CATS[m.cat].color); for (const q of A.chests) if (!pf.ch[q.id] && Math.hypot(q.x - x, q.z - z) < 260) dot(q.x, q.z, 4.5, '#ffc83c'); for (const l of A.places) if (Math.hypot(l.x - x, l.z - z) < 900) dot(l.x, l.z, 4.5, pf.lm[l.id] ? (l.color || '#e98f2a') : '#7d8a94'); if (G.gps) dot(G.gps.x, G.gps.z, 5.5, '#33e1f5', 1); } if (race && race.cp < race.K) { const i = race.gates[0].position; dot(i.x, i.z, 6, '#ffb03a', 1); }
-    for (const q of G.cars.values()) if (q !== me && q.vis) { const [px, py] = P2(q.pos.x, q.pos.z); if (px > 0 && py > 0 && px < W && py < H) { const g = q.fwd(this._u ||= q.pos.clone()), b = Math.atan2(g.x, -g.z) - a; c.save(); c.translate(px, py); c.rotate(b); c.beginPath(); c.moveTo(0, -7 * k); c.lineTo(5 * k, 5.5 * k); c.lineTo(-5 * k, 5.5 * k); c.closePath(); c.fillStyle = q.slot ? '#ff5d5d' : '#4fe08a'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.2 * k; c.stroke(); c.restore(); } else if (!q.slot) dot(q.pos.x, q.pos.z, 4, '#4fe08a', 1); }
-    c.save(); c.translate(W / 2, cy); c.beginPath(); c.moveTo(0, -11 * k); c.lineTo(8 * k, 8 * k); c.lineTo(0, 4 * k); c.lineTo(-8 * k, 8 * k); c.closePath(); c.fillStyle = '#ff9a2a'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2 * k; c.stroke(); c.restore(); const r = Math.min(W / 2, cy) - 12 * k, nx = W / 2 + Math.sin(-a) * r, ny = cy - Math.cos(a) * r; c.beginPath(); c.arc(clamp(nx, 13 * k, W - 13 * k), clamp(ny, 13 * k, H - 13 * k), 9.5 * k, 0, TAU); c.fillStyle = 'rgba(10,18,28,.9)'; c.fill(); c.fillStyle = '#ff9a2a'; c.font = `800 ${12 * k}px Arial`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', clamp(nx, 13 * k, W - 13 * k), clamp(ny, 13 * k, H - 13 * k) + .5);
+    for (const q of G.cars.values()) if (q !== me && q.vis) { const [px, py] = P2(q.pos.x, q.pos.z); if (Math.hypot(px - W/2, py - H/2) < W/2 - 6*k) { const g = q.fwd(this._u ||= q.pos.clone()), b = Math.atan2(g.x, -g.z) - a; c.save(); c.translate(px, py); c.rotate(b); c.beginPath(); c.moveTo(0, -7 * k); c.lineTo(5 * k, 5.5 * k); c.lineTo(-5 * k, 5.5 * k); c.closePath(); c.fillStyle = q.slot ? '#ff5d5d' : '#4fe08a'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.2 * k; c.stroke(); c.restore(); } else if (!q.slot) dot(q.pos.x, q.pos.z, 4, '#4fe08a', 1); }
+    
+    c.save();
+    c.translate(W / 2, cy); c.scale(k, k);
+    c.beginPath(); c.moveTo(0, -14); c.lineTo(11, 9); c.lineTo(0, 4); c.lineTo(-11, 9); c.closePath();
+    c.shadowColor = '#030912'; c.shadowBlur = 4*k; c.shadowOffsetY = 2*k;
+    c.lineWidth = 3.2; c.strokeStyle = '#141720'; c.stroke();
+    c.shadowBlur = c.shadowOffsetY = 0;
+    c.fillStyle = '#fff'; c.fill();
+    c.restore();
+    const r = W/2 - 11*k;
+    c.save(); c.translate(W/2 - Math.sin(a)*r, H/2 - Math.cos(a)*r);
+    c.font = 'bold ' + (13*k) + 'px Arial';
+    c.lineWidth = 3*k; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.strokeStyle = 'rgba(8,13,20,.68)'; c.strokeText('N', 0, 0);
+    c.fillStyle = '#fff'; c.fillText('N', 0, 0);
+    c.restore();
+  
   }
 }
 export function trackThumb(cv, t, col = '#35d6e6') { const c = cv.getContext('2d'), W = cv.width, H = cv.height; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < t.n; i++) { x0 = Math.min(x0, t.x[i]); x1 = Math.max(x1, t.x[i]); z0 = Math.min(z0, t.z[i]); z1 = Math.max(z1, t.z[i]); } const s = Math.min((W - 24) / (x1 - x0 + 1), (H - 24) / (z1 - z0 + 1)), X = (i) => W / 2 + (t.x[i] - (x0 + x1) / 2) * s, Y = (i) => H / 2 + (t.z[i] - (z0 + z1) / 2) * s; c.clearRect(0, 0, W, H); c.lineJoin = c.lineCap = 'round'; c.beginPath(); for (let i = 0; i < t.n; i += 2) c[i ? 'lineTo' : 'moveTo'](X(i), Y(i)); if (t.closed) c.closePath(); c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 9; c.stroke(); c.strokeStyle = col; c.lineWidth = 4; c.stroke(); c.beginPath(); c.arc(X(0), Y(0), 6, 0, TAU); c.fillStyle = '#ff9a2a'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke(); if (!t.closed) { c.beginPath(); c.arc(X(t.n - 1), Y(t.n - 1), 5, 0, TAU); c.fillStyle = '#fff'; c.fill(); } }

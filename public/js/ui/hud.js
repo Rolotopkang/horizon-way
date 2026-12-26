@@ -2,21 +2,76 @@
 import { ic, stars } from './icons.js'; import { fmt, DRIFT_BASE, driftGoal } from '../game/race.js'; import { clamp, sat } from '../core/noise.js'; import { WEATHER, SEASON } from '../world/sky.js'; import { CATS } from '../world/layout.js'; import { MODES } from '../game/router.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); export { esc };
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }; export { h };
-const ARC = (r, a0, a1) => { const p = (a) => [100 + Math.cos(a) * r, 100 + Math.sin(a) * r].map((v) => v.toFixed(2)); return `M${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; }, A0 = 2.44, A1 = 7.3;
+const ARC = (r, a0, a1) => { const p = (a) => [100 + Math.cos(a) * r, 100 + Math.sin(a) * r].map((v) => v.toFixed(2)); return `M${p(a0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`; }, A0 = Math.PI * .78, A1 = Math.PI * 2;
 export class Hud {
   constructor(game, root) {
     this.g = game; this.el = h(`<div id="hud"><div class="h-top"><div class="chip env"></div><div class="chip prof"></div></div>
-<div class="h-map"><canvas width="460" height="380"></canvas><div class="road"></div></div>
-<div class="h-dash"><svg viewBox="0 0 200 200"><path class="bg" d="${ARC(86, A0, A1)}"/><path class="red" d="${ARC(86, A0 + (A1 - A0) * .87, A1)}"/><path class="rv" d="${ARC(86, A0, A1)}" pathLength="100"/><g class="tk"></g><path class="nb" d="${ARC(73, A0, A1)}"/><path class="nv" d="${ARC(73, A0, A1)}" pathLength="100"/></svg><div class="gear">N</div><div class="spd">0</div><div class="u">km/h</div><div class="as"><i>ABS</i><i>TCS</i><i>ESP</i></div></div>
-<div class="h-race"></div><div class="h-board"></div><div class="h-skill"></div><div class="h-note"></div><div class="h-mid"></div><div class="h-warn"></div><div class="h-mark"></div><div class="h-hint"></div><div class="h-chat"><div class="log"></div><input maxlength="80" placeholder="按 Enter 发送，Esc 取消"></div><div class="h-tags"></div><div class="h-stat"></div></div>`); root.append(this.el); const q = (s) => this.el.querySelector(s); this.q = { env: q('.env'), prof: q('.prof'), map: q('canvas'), road: q('.road'), rv: q('.rv'), nv: q('.nv'), gear: q('.gear'), spd: q('.spd'), as: [...this.el.querySelectorAll('.as i')], race: q('.h-race'), board: q('.h-board'), skill: q('.h-skill'), note: q('.h-note'), mid: q('.h-mid'), warn: q('.h-warn'), mark: q('.h-mark'), hint: q('.h-hint'), chat: q('.h-chat'), log: q('.log'), inp: q('.h-chat input'), tags: q('.h-tags'), stat: q('.h-stat'), dash: q('.h-dash') }; q('.tk').innerHTML = Array.from({ length: 11 }, (_, i) => { const a = A0 + (A1 - A0) * i / 10, c = Math.cos(a), s = Math.sin(a); return `<line x1="${100 + c * 94}" y1="${100 + s * 94}" x2="${100 + c * 98}" y2="${100 + s * 98}"/>`; }).join(''); this.tagEl = new Map(); this.c = {}; this.nq = []; this.hint();
+<div class="h-map"><canvas width="512" height="512"></canvas><div class="distance"></div><div class="road"></div></div>
+<div class="h-dash"><svg viewBox="0 0 200 200" aria-hidden="true">
+    <path class="bg" d="${ARC(94, A0, A1)}"/>
+    <path class="rv" d="${ARC(94, A0, A1)}" pathLength="100"/>
+    <path class="red" d="${ARC(94, A0 + (A1 - A0) * .90, A1)}"/>
+    <g class="tk"></g>
+    <text class="rpm" x="100" y="52">RPM × 1000</text>
+    <circle cx="100" cy="100" r="20.5"/>
+    <path class="needle" d="M121 98.3L196 99.4V100.6L121 101.7Z"/>
+    <path class="nb" d="M72 188H146"/>
+    <path class="nv" d="M72 188H146" pathLength="100"/>
+    <path class="bolt" d="M65 182L59 189H62L61 194L67 187H64Z"/>
+  </svg><div class="gear">N</div><div class="spd">0</div><div class="u">KM/H</div><div class="as"><i>ABS</i><i>TCS</i><i>ESP</i></div></div>
+<div class="h-race"></div><div class="h-board"></div><div class="h-skill"></div><div class="h-note"></div><div class="h-mid"></div><div class="h-warn"></div><div class="h-mark"></div><div class="h-hint"></div><div class="h-chat"><div class="log"></div><input maxlength="80" placeholder="按 Enter 发送，Esc 取消"></div><div class="h-tags"></div><div class="h-stat"></div></div>`); root.append(this.el); const q = (s) => this.el.querySelector(s); this.q = { env: q('.env'), prof: q('.prof'), map: q('canvas'), road: q('.road'), rv: q('.rv'), nv: q('.nv'), gear: q('.gear'), spd: q('.spd'), as: [...this.el.querySelectorAll('.as i')], race: q('.h-race'), board: q('.h-board'), skill: q('.h-skill'), note: q('.h-note'), mid: q('.h-mid'), warn: q('.h-warn'), mark: q('.h-mark'), hint: q('.h-hint'), chat: q('.h-chat'), log: q('.log'), inp: q('.h-chat input'), tags: q('.h-tags'), stat: q('.h-stat'), dash: q('.h-dash') }; 
+    this.q.ticks = q('.tk');
+    this.q.needle = q('.needle');
+    this.q.distance = q('.distance');
+    this.tagEl = new Map(); this.c = {}; this.nq = []; this.hint();
     this.q.inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { const v = this.q.inp.value.trim(); if (v) game.net.send({ t: 'chat', m: v }); this.chatOpen(false); } else if (e.key === 'Escape') this.chatOpen(false); }); this.q.mark.addEventListener('click', () => game.action('accept'));
   }
   set(k, v) { if (this.c[k] !== v) { this.c[k] = v; return true; } return false; } txt(k, v) { if (this.set(k, v)) this.q[k].textContent = v; } html(k, v) { if (this.set(k, v)) this.q[k].innerHTML = v; }
+
+  // Calibrate the sweep to the current engine, including the 18,000 rpm EV.
+  dial(limit) {
+    const step = limit > 11000 ? 2000 : 1000;
+    let ticks = '';
+    for (let rpm = 0; rpm <= limit; rpm += step / 5) {
+      const major = rpm % step === 0, a = A0 + (A1 - A0) * rpm / limit;
+      const x = Math.cos(a), y = Math.sin(a), r = major ? 86 : 90;
+      ticks += '<line class="' + (major ? 'major' : 'minor') +
+        '" x1="' + (100 + x * 94) + '" y1="' + (100 + y * 94) +
+        '" x2="' + (100 + x * r) + '" y2="' + (100 + y * r) + '"/>';
+      if (major) ticks += '<text x="' + (100 + x * 78) + '" y="' + (100 + y * 78) +
+        '" fill="' + (rpm >= .9 * limit ? '#ff5264' : '#fff') + '">' + rpm / 1000 + '</text>';
+    }
+    this.q.ticks.innerHTML = ticks;
+  }
+  guide(g) {
+    const r = g.race, gps = g.gps, t = gps?.track, p = g.me.pos;
+    let meters, icon;
+    if (r && r.cp < r.K && r.state !== 'done') {
+      meters = r.cpDist(r.cp) - g.me.prog;
+      icon = 'flag';
+    } else if (!r && gps) {
+      const direct = Math.hypot(gps.x - p.x, gps.z - p.z);
+      meters = t ? Math.max(t.len - gps.i * t.ds, direct) : direct;
+      icon = 'pin';
+    }
+    if (!Number.isFinite(meters)) return this.html('distance', '');
+    const label = meters >= 1000 ? (meters / 1000).toFixed(1) + ' km' : Math.max(0, Math.round(meters)) + ' m';
+    this.html('distance', ic(icon, 17, icon) + label);
+  }
   hint() { const on = this.g.pf.d.set.hint; this.q.hint.innerHTML = on ? '<b>快捷提示</b>' + [['W', '加速'], ['S', '刹车'], ['空格', '漂移'], ['Shift', '氮气'], ['C', '切换视角'], ['R', '复位'], ['M', '地图']].map(([k, n]) => `<span><kbd>${k}</kbd>${n}</span>`).join('') : ''; }
   show(v) { this.el.classList.toggle('off', !v); }
   update(dt) {
-    const g = this.g, me = g.me, s = me.sim, kmh = Math.round(me.v.length() * 3.6), k = sat(s.rpm / s.s.rl); this.txt('spd', kmh); this.txt('gear', s.gear < 0 ? 'R' : kmh < 1 && s.in.thr < .05 ? 'N' : s.ev ? 'D' : String(s.gear)); this.q.rv.style.strokeDashoffset = 100 - k * 100; if (this.set('hot', k > .9)) this.q.dash.classList.toggle('hot', k > .9); this.q.nv.style.strokeDashoffset = 100 - s.nitro * 100; if (this.set('nit', !!s.nitroOn)) this.q.dash.classList.toggle('nit', !!s.nitroOn); const as = `${s.absOn && kmh > 8 ? 1 : 0}${s.tcsOn ? 1 : 0}${Math.abs(s.vs) > 3 && s.assist.stab ? 1 : 0}`; if (this.set('as', as)) this.q.as.forEach((e, i) => { e.className = as[i] === '1' ? 'on' : ''; });
-    if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = 1 / 30; g.map.mini(this.q.map, 1 / 30); } if ((this.st = (this.st || 0) - dt) < 0) { this.st = .2; const y = g.sky, h0 = y.tod | 0, m = (y.tod % 1) * 60 | 0; this.html('env', `${ic({ clear: 'sun', cloudy: 'cloud', rain: y.snowing ? 'snow' : 'rain', storm: y.snowing ? 'snow' : 'storm', fog: 'fog' }[y.wname] || 'sun', 17)}<b>${String(h0).padStart(2, '0')}:${String(m).padStart(2, '0')}</b><span>${y.snowing && (y.wname === 'rain' || y.wname === 'storm') ? '降雪' : WEATHER[y.wname]?.name}</span><em>${SEASON[y.season]?.name}</em>`); const p = g.pf; this.html('prof', `<b>${esc(p.d.name)}</b><span class="lv">Lv.${p.level}</span><i class="bar"><u style="width:${(p.lvlProg * 100).toFixed(0)}%"></u></i><span class="cr">${ic('coin', 15)}${p.d.cr.toLocaleString()}</span>`); const o = g.ground.road(me.pos.x, me.pos.z, me.pos.y + 1, this._r ||= {}); this.html('road', o.road && o.d < 8 ? `<i style="background:${o.road.grid ? '#c9d4de' : CATS[o.road.cat]?.color}"></i>${esc(o.road.name)}` : '<i></i>野外'); const N = g.net; if (g.players.size > 1 || g.room) this.html('stat', g.room ? `${ic('users', 13)} ${g.players.size}/8 · 房间 ${g.room.code} · ${N.ready ? N.ws.hosting ? ({ on: '你是房主', reg: '正在登记房间…', off: '未登记，好友暂时无法加入' })[N.ws.link] : Math.round(N.rtt) + ' ms' : '重连中…'}` : ''); }
+    const g = this.g, me = g.me, s = me.sim, kmh = Math.round(me.v.length() * 3.6), k = sat(s.rpm / s.s.rl); 
+    if (this.set('limit', s.s.rl)) this.dial(s.s.rl);
+    if (this.set('spd', kmh)) {
+      const zeros = kmh < 10 ? '00' : kmh < 100 ? '0' : '';
+      this.q.spd.innerHTML = '<span>' + zeros + '</span>' + kmh;
+    }
+    if (this.set('moving', kmh > 25)) this.q.hint.classList.toggle('moving', kmh > 25);
+    const angle = ((A0 + k * (A1 - A0)) * 180 / Math.PI).toFixed(2);
+    if (this.set('angle', angle)) this.q.needle.setAttribute('transform', 'rotate(' + angle + ' 100 100)');
+     this.txt('gear', s.gear < 0 ? 'R' : kmh < 1 && s.in.thr < .05 ? 'N' : s.ev ? 'D' : String(s.gear)); this.q.rv.style.strokeDashoffset = 100 - k * 100; if (this.set('hot', k > .9)) this.q.dash.classList.toggle('hot', k > .9); this.q.nv.style.strokeDashoffset = 100 - s.nitro * 100; if (this.set('nit', !!s.nitroOn)) this.q.dash.classList.toggle('nit', !!s.nitroOn); const as = `${s.absOn && kmh > 8 ? 1 : 0}${s.tcsOn ? 1 : 0}${Math.abs(s.vs) > 3 && s.assist.stab ? 1 : 0}`; if (this.set('as', as)) this.q.as.forEach((e, i) => { e.className = as[i] === '1' ? 'on' : ''; });
+    if ((this.mt = (this.mt || 0) - dt) < 0) { this.mt = 1 / 30; g.map.mini(this.q.map, 1 / 30); } if ((this.st = (this.st || 0) - dt) < 0) { this.st = .2; this.guide(g); const y = g.sky, h0 = y.tod | 0, m = (y.tod % 1) * 60 | 0; this.html('env', `${ic({ clear: 'sun', cloudy: 'cloud', rain: y.snowing ? 'snow' : 'rain', storm: y.snowing ? 'snow' : 'storm', fog: 'fog' }[y.wname] || 'sun', 17)}<b>${String(h0).padStart(2, '0')}:${String(m).padStart(2, '0')}</b><span>${y.snowing && (y.wname === 'rain' || y.wname === 'storm') ? '降雪' : WEATHER[y.wname]?.name}</span><em>${SEASON[y.season]?.name}</em>`); const p = g.pf; this.html('prof', `<b>${esc(p.d.name)}</b><span class="lv">Lv.${p.level}</span><i class="bar"><u style="width:${(p.lvlProg * 100).toFixed(0)}%"></u></i><span class="cr">${ic('coin', 15)}${p.d.cr.toLocaleString()}</span>`); const o = g.ground.road(me.pos.x, me.pos.z, me.pos.y + 1, this._r ||= {}); this.html('road', o.road && o.d < 8 ? `<i style="background:${o.road.grid ? '#c9d4de' : CATS[o.road.cat]?.color}"></i>${esc(o.road.name)}` : '<i></i>野外'); const N = g.net; if (g.players.size > 1 || g.room) this.html('stat', g.room ? `${ic('users', 13)} ${g.players.size}/8 · 房间 ${g.room.code} · ${N.ready ? N.ws.hosting ? ({ on: '你是房主', reg: '正在登记房间…', off: '未登记，好友暂时无法加入' })[N.ws.link] : Math.round(N.rtt) + ' ms' : '重连中…'}` : ''); }
     this.skill(); this.tags(); if (this.wT > 0 && (this.wT -= dt) <= 0) { this.q.warn.classList.remove('on'); this.c.warn = null; }
   }
   skill() { const k = this.g.skill, e = this.q.skill; if (k.pts > 40) { this.html('skill', `<b>${Math.round(k.pts * k.mult).toLocaleString()}</b><span>${k.name}</span><em>×${k.mult.toFixed(1)}</em><i style="width:${sat(k.t / 1.6) * 100}%"></i>`); e.classList.add('on'); } else e.classList.remove('on'); }

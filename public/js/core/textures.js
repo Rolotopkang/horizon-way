@@ -59,8 +59,18 @@ export function buildTextures() {
   }
   { // 沥青：R 骨料明度 G 裂缝/修补 BA 法线
     n = 512; const [p1, , pid] = worley(n, 96, 9), f = tileFbm(n, 6, 6, 41), c1 = tileFbm(n, 5, 5, 43), h = new Float32Array(n * n), D = new Uint8Array(n * n * 4);
-    for (let k = 0; k < n * n; k++) h[k] = (1 - smooth(.1, .6, p1[k])) * (.4 + .6 * pid[k]);
-    for (let k = 0; k < n * n; k++) { const q = nrm(h, n, k, 1.1); D[k * 4] = B(.36 + h[k] * .5 + f[k] * .2); D[k * 4 + 1] = B(smooth(.02, .0, Math.abs(c1[k])) * smooth(.05, .3, f[k] + .1)); D[k * 4 + 2] = B(q[0]); D[k * 4 + 3] = B(q[1]); }
+    const aggregate = rng(4815);
+    for (let k = 0; k < n * n; k++) {
+      const stone = (1 - smooth(.056, .66, p1[k])) * (.24 + .76 * pid[k]);
+      h[k] = sat(stone * .86 + aggregate() * .14);
+    }
+    for (let k = 0; k < n * n; k++) {
+      const q = nrm(h, n, k, 1.32), j = k * 4;
+      D[j] = B(.336 + h[k] * .63 + f[k] * .21 + (aggregate() - .5) * .265);
+      D[j + 1] = B((1 - smooth(.001, .023, Math.abs(c1[k]))) * smooth(.015, .28, f[k] + .12));
+      D[j + 2] = B(q[0]);
+      D[j + 3] = B(q[1]);
+    }
     T.asphalt = tex(n, D);
   }
   { // 水面波纹法线（两组频率）

@@ -5,7 +5,24 @@ import { HALF } from './layout.js';
 
 const KIND = { highway: 0, avenue: 1, road: 2, mountain: 2, street: 3, dirt: 4 };
 const ROAD_FS = /* glsl */`
-varying vec3 vR; varying vec3 vWP; uniform float uHW; uniform float uKind; uniform sampler2D uAsphalt, uGround, uGroundN2; uniform float uWet, uSnow, uSnowLine; uniform vec3 uGrassA;
+varying vec3 vR; varying vec3 vWP; 
+uniform vec3 uFocus;
+uniform vec4 uFootprint;
+float contactLight(vec3 world) {
+  vec3 delta=world-uFocus;
+  if(dot(delta,delta)>16.)return 1.;
+  vec2 f=uFootprint.xy;
+  vec2 uv=abs(vec2(dot(delta.xz,vec2(f.y,-f.x)),dot(delta.xz,f)));
+  vec2 q=uv/uFootprint.zw;
+  vec2 edge=max((q-vec2(.77,.71))*vec2(1.,1.7),vec2(0.));
+  float fade=1.-smoothstep(.28,1.75,abs(delta.y));
+  float bowl=exp(-dot(edge,edge)*3.55);
+  vec2 wheel=(uv-uFootprint.zw*vec2(.88,.629))*vec2(4.4,2.7);
+  float tire=exp(-dot(wheel,wheel));
+  float core=1.-smoothstep(.93,1.6,max(q.x,q.y));
+  return mix(1.,(1.-.84*bowl)*(1.-.94*tire)*(1.-.92*core),fade);
+}
+uniform float uHW; uniform float uKind; uniform sampler2D uAsphalt, uGround, uGroundN2; uniform float uWet, uSnow, uSnowLine; uniform vec3 uGrassA;
 ${HASH}
 vec3 gN; float gRough;
 float ln( float x, float c, float w, float aa ) { float a = max( aa, .012 ); return smoothstep( w + a, w - a, abs( x - c ) ) * min( 1., w * 2.2 / a ); }
@@ -19,20 +36,86 @@ vec3 roadShade() {
     col = base * ( .62 + .7 * g.a * near + .3 * ( 1. - near ) ) * ( 1. - tr * .22 ); col = mix( col, uGrassA * .9, ( 1. - tr ) * smoothstep( .55, .75, n2.g ) * .35 * step( al, .8 ) ); dn = ( gn.ba - .5 ) * ( 1.4 - tr ) * near; gRough = .97;
     float e = smoothstep( uHW - 1.1 + ( n2.r - .5 ) * 1.6, uHW + .4, al ); if ( e > .5 + ( g.r - .5 ) * .6 ) discard;
   } else {
-    float ln0 = uKind < .5 ? 3.75 : uKind < 1.5 ? 3.5 : uKind < 2.5 ? uHW - .75 : 3.5; float tone = uKind < .5 ? .062 : uKind > 2.5 ? .072 : .066;
-    col = vec3( tone * 1.02, tone, tone * .97 ) * ( .52 + .9 * mix( .5, a1.r, near ) ) * ( .78 + .44 * n1.r ) * ( .9 + .2 * n2.g );
-    float lp = uKind < .5 ? al - 1. : uKind > .5 && uKind < 1.5 ? al : al; float lc = abs( mod( lp, ln0 ) - ln0 * .5 ); col *= 1. - .2 * smoothstep( .55, .1, abs( lc - .82 ) ) * step( al, uHW - .4 ); col *= 1. + .09 * smoothstep( .4, .0, lc );
-    col = mix( col, col * .45, a2.g * ( .35 + .65 * near ) * .8 ); float pt = h21( floor( vec2( ( s + 7. ) / 17., lat / ln0 ) ) ); col *= pt > .93 ? .72 : 1.;
+
+    float lane = uKind < .5 ? 3.75 : uKind < 1.5 ? 3.5 : uKind < 2.5 ? uHW - .6 : 3.5;
+    float median = uKind < .5 ? 1. : 0.;
+    float paved = median + ( uKind < 1.5 ? 2. : 1. ) * lane;
+    float laneX = al - median;
+    float laneMask = smoothstep( 0., .24, laneX ) *
+                     ( 1. - smoothstep( paved - .3, paved + .15, al ) ) *
+                     smoothstep( 1., 9., nd );
+
+    // Stretched noise in road space. Twin paths of polished aggregate
+    // meander with the traffic flow and taper off at junctions.
+    vec4 streak = texture2D( uNoise, vec2( lat * .18, s * .0103 ) );
+    float centre = mod( laneX, lane ) - lane * .5;
+    float track = abs( abs( centre + ( n1.g - .5 ) * .43 ) - .79 );
+    float polish = ( 1. - smoothstep( .055, .54, track ) ) * laneMask;
+    float rubber = ( 1. - smoothstep( .055, .125 + aa, track ) ) *
+                   smoothstep( .53, .77, n1.a ) * laneMask * near;
+    float tar = smoothstep( .41, .76, streak.g * .54 + n2.a * .46 );
+
+    // Add a second aggregate scale, rotated away from the first lattice.
+    mat2 turn = mat2( .8, .6, -.6, .8 );
+    vec4 chips = texture2D( uAsphalt, turn * vWP.xz / 4.73 );
+    float grit = ( a1.r - .5 ) * .81 + ( chips.r - .5 ) * .43;
+    float tone = uKind < .5 ? .068 : uKind > 2.5 ? .081 : .075;
+    col = tone * vec3( 1.055, 1., .96 ) * max( .28, 1. + grit * 1.23 * near );
+    col *= .97 + .52 * ( n1.r - .5 ) + .34 * ( streak.b - .5 ) + .28 * ( n2.g - .5 );
+    col *= 1. - .21 * polish - .31 * rubber - .12 * tar;
+
+    // Irregular resurfaced sections, fractured edges and fine tar seals.
+    float section = s + h21( vec2( floor( laneX / lane ), sign( lat ) ) ) * 31.;
+    float joint = min( lane * .5 - abs( centre ), 9. - abs( mod( section, 18. ) - 9. ) );
+    float fill = step( .91, h21( floor( vec2( section / 18., laneX / lane ) ) ) );
+    float patchMask = fill * smoothstep( .07, .15 + aa, joint + ( n2.b - .5 ) * .17 ) * laneMask;
+    float cracks = max( a2.g, chips.g * smoothstep( .49, .7, n2.r ) ) * near;
+    col *= ( 1. - .25 * patchMask ) * ( 1. - .58 * cracks );
+
+    // The native GGX lobe catches grazing sunlight and headlamps. Keep
+    // puddles and snow separate, and damp high-frequency normals at range.
+    gRough = clamp( .756 - .116 * polish - .112 * tar - .058 * patchMask
+                    + .14 * cracks + .16 * ( streak.b - .5 ) + grit * .22, .48, .93 );
+    dn = ( ( .5 - a1.ba ) * .34 + transpose( turn ) * ( .5 - chips.ba ) * .15 )
+         * near * ( 1. - .33 * polish );
+    dn += ( n2.rg - .5 ) * .028;
     // 标线
-    float m = smoothstep( .3, 3., nd ), w = 0., y = 0.; float wear = smoothstep( .16, .5, n2.b * .6 + a1.r * .55 );
+    float m = smoothstep( .3, 3., nd ), w = 0., y = 0.;
     if ( uKind < .5 ) { y = max( ln( al, .28, .075, aa ), 0. ); w = ln( al, 1. + 3.75, .075, aa ) * dash( s, 6., 15., as ) + ln( al, 1. + 7.5, .10, aa ) + ln( al, .85, .06, aa ); }
     else if ( uKind < 1.5 ) { y = ln( al, .14, .06, aa ); w = ln( al, 3.6, .06, aa ) * dash( s, 4., 10., as ) + ln( al, 7.15, .075, aa ); }
     else if ( uKind < 2.5 ) { float curve = step( .5, fract( vR.y / 640. ) ); y = ln( lat, 0., .06, aa ) * dash( s, 4., 10., as ); w = ln( al, uHW - .55, .075, aa ); }
     else { y = ln( lat, 0., .06, aa ) * ( nd < 28. ? 1. : dash( s, 4., 10., as ) ); w = ln( al, uHW - 2.3, .06, aa ) * dash( s, 6., 7., as ); }
     if ( uKind > .5 && ( uKind < 1.5 || uKind > 2.5 ) && nd > .6 && nd < 9. ) { float zb = smoothstep( 1., 1.25, nd ) * smoothstep( 4.6, 4.35, nd ); float st = smoothstep( .5 - aa * 1.5, .5 + aa * 1.5, abs( fract( lat / 1.1 ) - .5 ) * 2. ); w = max( w * step( 6.2, nd ), zb * st * step( al, uHW - .6 ) ); y *= step( 6.2, nd ); w = max( w, smoothstep( 5.6, 5.7, nd ) * smoothstep( 6.05, 5.95, nd ) * step( al, uHW - .5 ) ); m = 1.; }
-    float pm = m * mix( 1., wear, .55 ); col = mix( col, vec3( .62, .62, .60 ), clamp( w, 0., 1. ) * pm * .92 ); col = mix( col, vec3( .62, .36, .035 ), clamp( y, 0., 1. ) * pm * .95 ); gRough = mix( gRough, .62, clamp( w + y, 0., 1. ) * pm );
+
+    float paint = smoothstep( .18, .58, .43 * n2.b + .37 * a1.r + .2 * chips.r );
+    float pm = m * mix( 1., .54 + .46 * paint, near ) * ( 1. - .57 * cracks );
+    float stripe = clamp( w + y, 0., 1. ) * pm;
+    col = mix( col, vec3( .71, .702, .645 ), clamp( w, 0., 1. ) * pm );
+    col = mix( col, vec3( .84, .478, .044 ), clamp( y, 0., 1. ) * pm );
+    gRough = mix( gRough, .564, stripe );
+    dn *= 1. - .32 * stripe;
+
+    // Recessed road studs in the gaps of the dashed centre markings.
+    float period = uKind < .5 ? 15. : 10.;
+    float gap = mod( s, period ) - ( uKind < .5 ? 10.5 : 7. );
+    float axis = al - ( uKind < .5 ? 4.75 : uKind < 1.5 ? 3.6 : 0. );
+    float stud = ln( axis, 0., .066, aa ) * ln( gap, 0., .051, as )
+                 * smoothstep( 8., 14., nd ) * near * ( 1. - step( 2.5, uKind ) );
+    col = mix( col, vec3( .084, .082, .079 ), stud );
+    float lens = stud * ln( axis, 0., .044, aa ) * ln( gap, 0., .03, as );
+    col = mix( col, vec3( .81, .78, .675 ), lens );
+    gRough = mix( gRough, .265, lens );
     // 路肩：碎石过渡
-    vec4 g = texture2D( uGround, vWP.xz / 2.2 ); float e = smoothstep( uHW - .12 + ( n2.r - .5 ) * .5, uHW + .12 + ( n2.r - .5 ) * .5, al ); vec3 gv = mix( vec3( .17, .145, .115 ), vec3( .24, .21, .17 ), n1.r ) * ( .5 + .9 * g.a ); col = mix( col, gv, e ); gRough = mix( gRough, .97, e ); if ( al > uHW + .75 + ( n2.g - .5 ) * 1.6 + g.a * .5 ) discard;
+
+    vec4 g = texture2D( uGround, vWP.xz / 2.2 );
+    float rim = al - uHW + ( n2.r - .5 ) * .47 + ( g.a - .5 ) * .17;
+    float dust = smoothstep( -.82, .22, rim ) * ( .28 + .72 * streak.b );
+    float gravel = smoothstep( -.105, .15, rim );
+    vec3 stone = mix( vec3( .135, .114, .092 ), vec3( .275, .234, .174 ), n1.r );
+    col = mix( col, stone, dust * .46 );
+    col = mix( col, stone * ( .4 + 1.17 * g.a ), gravel );
+    gRough = mix( gRough, .976, max( gravel, dust ) );
+    if ( al > uHW + .75 + ( n2.g - .5 ) * 1.6 + g.a * .5 ) discard;
   }
   // 雪
   float line = uSnowLine < 0. ? 1. : smoothstep( uSnowLine - 40., uSnowLine + 120., vWP.y ); float sv = max( uSnow, line * step( 0., uSnowLine ) ); float tk = uKind > 3.5 ? .4 : smoothstep( .3, .75, abs( abs( al - uHW * .42 ) - .8 ) ); float sc = sv * clamp( smoothstep( .25, .7, n2.r * .7 + n1.g * .4 + tk * .32 ) * .72 + smoothstep( uHW - 1.4, uHW - .2, al ), 0., 1. ); col = mix( col, vec3( .74, .78, .84 ) * ( .85 + .2 * a1.r ), sc ); gRough = mix( gRough, .75, sc );
@@ -49,7 +132,7 @@ export class Roads {
       const m = new THREE.MeshStandardMaterial({ roughness: .9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 - Math.floor(r.pri) * 14 - sub * 2 });
       hook(m, {
         key: 'road', uniforms: { uHW: { value: r.hw }, uKind: { value: KIND[r.type] } }, vpars: 'attribute vec3 aR; varying vec3 vR; varying vec3 vWP;', vertex: { begin_vertex: 'vec3 transformed = position; vR = aR; vWP = position;' }, fpars: ROAD_FS,
-        fragment: { map_fragment: 'diffuseColor.rgb = roadShade();', roughnessmap_fragment: 'float roughnessFactor = gRough;', normal_fragment_begin: 'float faceDirection = 1.; vec3 gn0 = normalize( vNormal ); vec3 normal = normalize( gn0 + mat3( viewMatrix ) * vec3( gN.x, 0., gN.z ) ); vec3 nonPerturbedNormal = gn0;', normal_fragment_maps: '' },
+        fragment: { map_fragment: 'diffuseColor.rgb = roadShade();', roughnessmap_fragment: 'float roughnessFactor = gRough;', normal_fragment_begin: 'float faceDirection = 1.; vec3 gn0 = normalize( vNormal ); vec3 normal = normalize( gn0 + mat3( viewMatrix ) * vec3( gN.x, 0., gN.z ) ); vec3 nonPerturbedNormal = gn0;', normal_fragment_maps: '', opaque_fragment: 'outgoingLight *= contactLight(vWP);\n#include <opaque_fragment>' },
       });
       m.userData.ro = Math.floor(r.pri) * 10 + sub; mats.set(k, m); return m;
     };
@@ -130,7 +213,7 @@ export class Roads {
   }
   lamps() { // 路灯：高 9m（干道）/ 7m（街道），间距 32m
     const A = [], pool = [], D = this.ground;
-    const put = (r, i, s) => { const f = this.frame(r, i), o = r.hw + 1.1, x = f.x + f.nx * s * o, z = f.z + f.nz * s * o, h = r.type === 'highway' || r.type === 'avenue' ? 1 : .8; const q = D.road(x, z, f.y + 1.5); if (q.road && q.d < .3) return; A.push(x, f.y, z, Math.atan2(-f.nx * s, -f.nz * s), h); pool.push(f.x + f.nx * s * (o - 3 * h), f.y + .05, f.z + f.nz * s * (o - 3 * h)); };
+    const put = (r, i, s) => { const f = this.frame(r, i), o = r.hw + 1.1, x = f.x + f.nx * s * o, z = f.z + f.nz * s * o, h = r.type === 'highway' || r.type === 'avenue' ? 1 : .8; const q = D.road(x, z, f.y + 1.5); if ((q.road && q.d < .3) || (r.id==="windy" && i/r.n>.689 && i/r.n<.79)) return; A.push(x, f.y, z, Math.atan2(-f.nx * s, -f.nz * s), h); pool.push(f.x + f.nx * s * (o - 3 * h), f.y + .05, f.z + f.nz * s * (o - 3 * h)); };
     for (const r of this.W.roads) {
       if (r.type === 'dirt' || r.type === 'mountain') continue; const st = Math.round((r.type === 'street' ? 40 : 34) / r.ds); const town = r.grid || r.type === 'highway' || r.type === 'avenue' || ['tide', 'fallsin', 'beach', 'fallsrd'].includes(r.id); if (!town && r.id !== 'windy' && r.id !== 'lakes') continue;
       for (let i = st >> 1, k = 0; i < r.n - 2; i += st, k++) { if (r.nd[i] < 5) continue; if (r.type === 'highway' || r.type === 'avenue') { put(r, i, 1); put(r, i, -1); } else put(r, i, k & 1 ? 1 : -1); }

@@ -7,7 +7,7 @@ export const G = {
   uWet: { value: 0 }, uSnow: { value: 0 }, uSnowLine: { value: 640 }, uNight: { value: 0 }, uCloud: { value: .35 }, uCloudOff: { value: new THREE.Vector2() },
   uHeight: { value: null }, uNormT: { value: null }, uBiome: { value: null }, uGround: { value: null }, uGroundN1: { value: null }, uGroundN2: { value: null }, uAsphalt: { value: null }, uWaves: { value: null },
   uGrassA: { value: new THREE.Color() }, uGrassB: { value: new THREE.Color() }, uFloor: { value: new THREE.Color() }, uLeafA: { value: new THREE.Color() }, uLeafB: { value: new THREE.Color() }, uLeafC: { value: new THREE.Color() }, uLeafAmt: { value: 1 },
-  uWind: { value: new THREE.Vector2(1, .3) }, uCam: { value: new THREE.Vector3() }, uFocus: { value: new THREE.Vector3() }, uTreeNear: { value: 140 }, uHeadPos: { value: new THREE.Vector4() },
+  uWind: { value: new THREE.Vector2(1, .3) }, uCam: { value: new THREE.Vector3() }, uFootprint: {value:new THREE.Vector4(0,1,1,2)}, uFocus: { value: new THREE.Vector3() }, uTreeNear: { value: 140 }, uHeadPos: { value: new THREE.Vector4() },
 };
 
 export const SKY_UV = /* glsl */`
@@ -26,7 +26,14 @@ vec3 applyFog( vec3 col, vec3 w ) {
   vec3 ext = exp( -amt * mix( vec3( .62, .88, 1.42 ), vec3( 1. ), uFogGray ) );
   vec3 d2 = normalize( vec3( dir.x, max( dir.y, .0 ) * .6 + .035, dir.z ) );
   vec3 fc = skyLUT( d2 ) * uFogTint;
-  return col * ext + fc * ( 1. - ext );
+  
+  float axial = pow(max(0.,dot(dir,uSunDir)),7.);
+  float mist = (1.-smoothstep(.08,.38,uSunDir.y))*smoothstep(-.06,.07,uSunDir.y)*(1.-uFogGray);
+  // Add a short-range layer of illuminated sea mist, concentrated near the water.
+  float localHaze = (1.-exp(-dist*.0017))*exp(-max(0.,cameraPosition.y+w.y)*.004);
+  float k = mist*localHaze*(.085+.24*axial);
+  vec3 ambient = mix(vec3(.43,.51,.67), vec3(1.85,.88,.44), axial);
+  return mix(col * ext + fc*(1.-ext), ambient, k);
 }
 #endif
 `;

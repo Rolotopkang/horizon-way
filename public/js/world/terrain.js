@@ -32,6 +32,23 @@ export class Terrain {
       key: 'terrain' + far, vpars: `varying vec3 vWP; ${far ? 'varying vec3 vFN;' : ''} uniform sampler2D uNormT; vec2 terrUV( vec2 p ) { return ( ( p + ${HALF.toFixed(1)} ) / ${CELL.toFixed(1)} + .5 ) / ${GV.toFixed(1)}; }`,
       vertex: { beginnormal_vertex: far ? 'vec3 objectNormal = normal; vFN = normal;' : 'vec4 tn = textureLod( uNormT, terrUV( position.xz ), 0. ); vec3 objectNormal = vec3( tn.r * 2.008 - 1.004, 0., tn.g * 2.008 - 1.004 ); objectNormal.y = sqrt( max( 0., 1. - dot( objectNormal.xz, objectNormal.xz ) ) );', begin_vertex: 'vec3 transformed = position; vWP = position;' },
       fpars: `varying vec3 vWP; ${far ? 'varying vec3 vFN;' : ''}` + TERRAIN_FN + /* glsl */`
+
+uniform vec3 uFocus;
+uniform vec4 uFootprint;
+float contactLight(vec3 world) {
+  vec3 delta=world-uFocus;
+  if(dot(delta,delta)>16.)return 1.;
+  vec2 f=uFootprint.xy;
+  vec2 uv=abs(vec2(dot(delta.xz,vec2(f.y,-f.x)),dot(delta.xz,f)));
+  vec2 q=uv/uFootprint.zw;
+  vec2 edge=max((q-vec2(.77,.71))*vec2(1.,1.7),vec2(0.));
+  float fade=1.-smoothstep(.28,1.75,abs(delta.y));
+  float bowl=exp(-dot(edge,edge)*3.55);
+  vec2 wheel=(uv-uFootprint.zw*vec2(.88,.629))*vec2(4.4,2.7);
+  float tire=exp(-dot(wheel,wheel));
+  float core=1.-smoothstep(.93,1.6,max(q.x,q.y));
+  return mix(1.,(1.-.84*bowl)*(1.-.94*tire)*(1.-.92*core),fade);
+}
 vec3 gAlb, gN; float gRough, gAO;
 void terrainShade( vec3 wp, vec3 N, vec4 bio, float beach, float ao0, float camD ) {
   vec4 n0 = texture2D( uNoise, wp.xz / 1400. ), n1 = texture2D( uNoise, wp.xz / 210. ), n2 = texture2D( uNoise, wp.xz / 47. );
@@ -42,7 +59,11 @@ void terrainShade( vec3 wp, vec3 N, vec4 bio, float beach, float ao0, float camD
   // 草地
   float gm = clamp( n0.r * .7 + n1.g * .8 - .28 + ( n2.r - .5 ) * .5, 0., 1. );
   vec3 grass = mix( uGrassA, uGrassB, gm ) * mix( 1., .5 + g1.r, near ) * mix( 1., .62 + .76 * g2.r, mid ) * ( .8 + .4 * n2.b );
-  dn += ( na.rg - .5 ) * 1.2 * near;
+  
+      float tufts = smoothstep(.42,.68,n2.b*.53+n1.g*.28+g2.a*.19);
+      grass *= mix(vec3(.62,.81,.64),vec3(1.17,1.,.8),tufts);
+      grass *= mix(1., .59+.86*g2.r,mid);
+      dn += (na.rg-.5)*.88*near+(g2.rg-.5)*.14*mid;
   vec3 dirt = vec3( .115, .082, .052 ) * ( .6 + .8 * g1.a );
   grass = mix( grass, dirt, smoothstep( .66, .82, n2.g * .6 + n1.b * .5 ) * .5 );
   vec3 col = mix( grass, mix( uFloor, dirt, .35 ) * ( .55 + .9 * mix( .5, g1.a, near ) ), bio.g * .85 );
@@ -61,7 +82,12 @@ void terrainShade( vec3 wp, vec3 N, vec4 bio, float beach, float ao0, float camD
   vec3 dune = mix( vec3( .62, .385, .19 ), vec3( .70, .47, .25 ), n1.r ) * ( .86 + .28 * mix( .5, g2.b, mid ) ) * mix( 1., .86 + .28 * g1.b, near ); dune = mix( dune, vec3( .42, .19, .09 ) * ( .7 + .6 * g1.a ), smoothstep( .5, .72, n2.g * .55 + n1.b * .5 ) * .55 );
   col = mix( col, dune, redw ); dn = mix( dn, ( nb.rg - .5 ) * .5 * near + ( n2.rg - .5 ) * .12, redw );
   float rk = smoothstep( mix( .17, .085, redw ), mix( .30, .15, redw ), slope + ( n2.r - .5 ) * .12 + ( r2.g - .5 ) * .08 ); rk *= 1. - beach * .7;
-  vec3 rc = mix( rock, red, redw ); col = mix( col, rc, rk ); rough = mix( rough, .88, rk );
+  
+      vec2 crag=ruv/vec2(151.,113.)+.05*r4.rb;
+      float ridge=texture2D(uNoise,crag).a;
+      float bands=smoothstep(.30,.69,ridge*.63+r3.a*.37);
+      rock *= mix(vec3(.6,.62,.68),vec3(1.29,1.16,1.),bands);
+      vec3 rc=mix(rock,red,redw); col = mix( col, rc, rk ); rough = mix( rough, .88, rk );
   vec2 rnn = ( rn.ba - .5 ) * 1.6 * rfa + ( rn2.ba - .5 ) * 1.6 * rfb + ( vec2( r3.a, r4.a ) - .5 ) * 1.5 * ( 1. - rfb ); vec3 rN = an.x > an.z ? vec3( 0., rnn.y, rnn.x ) : vec3( rnn.x, rnn.y, 0. );
   // 城市铺装 / 道路底色
   vec3 pave = vec3( .15, .148, .14 ) * ( .75 + .5 * g1.a ) * ( .85 + .3 * n2.r ); float pv = smoothstep( .3, .6, bio.b ) * ( 1. - rk ); col = mix( col, mix( pave, vec3( .075 ), step( .9, bio.b ) ), pv * mix( 1., .75, near ) ); rough = mix( rough, .9, pv );
@@ -74,7 +100,7 @@ void terrainShade( vec3 wp, vec3 N, vec4 bio, float beach, float ao0, float camD
       fragment: {
         map_fragment: far ? 'float tcd = length( vWP - cameraPosition ); vec3 wN0 = normalize( vFN ); float ffo = smoothstep( .35, .7, texture2D( uNoise, vWP.xz / 1900. ).r + .18 ) * ( 1. - smoothstep( 620., 900., vWP.y ) ) * smoothstep( 8., 30., vWP.y ); terrainShade( vWP, wN0, vec4( 0., ffo, 0., 0. ), 0., 1., tcd ); diffuseColor.rgb = gAlb;'
           : 'float tcd = length( vWP - cameraPosition ); vec2 tuv = terrUV( vWP.xz ); vec4 tn = texture2D( uNormT, tuv ); vec3 wN0 = vec3( tn.r * 2.008 - 1.004, 0., tn.g * 2.008 - 1.004 ); wN0.y = sqrt( max( .01, 1. - dot( wN0.xz, wN0.xz ) ) ); terrainShade( vWP, wN0, texture2D( uBiome, tuv ), tn.b, tn.a, tcd ); diffuseColor.rgb = gAlb * mix( .55, 1., gAO );',
-        roughnessmap_fragment: 'float roughnessFactor = gRough;', normal_fragment_begin: 'float faceDirection = 1.; vec3 normal = normalize( mat3( viewMatrix ) * gN ); vec3 nonPerturbedNormal = normal;', normal_fragment_maps: '',
+        roughnessmap_fragment: 'float roughnessFactor = gRough;', normal_fragment_begin: 'float faceDirection = 1.; vec3 normal = normalize( mat3( viewMatrix ) * gN ); vec3 nonPerturbedNormal = normal;', normal_fragment_maps: '', opaque_fragment: 'outgoingLight *= contactLight(vWP);\n#include <opaque_fragment>',
       },
     });
   }
