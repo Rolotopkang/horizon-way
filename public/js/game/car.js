@@ -1,11 +1,12 @@
 // 车辆实体：玩家（本地物理）、AI（本地物理 + 车手）、远端（网络插值）
 import * as THREE from 'three';
-import { CarSim } from '../car/physics.js'; import { CarModel } from '../car/carmodel.js'; import { CAR, CARS } from '../car/specs.js'; import { Interp, F } from './net.js'; import { clamp } from '../core/noise.js';
-const dims = new Map(); export function dim(spec) { if (!dims.has(spec.id)) { const s = new CarSim(spec, null); dims.set(spec.id, { cgh: s.cgh, z: (s.b - s.a) / 2, m: s.m }); } return dims.get(spec.id); }
+import { CarSim } from '../car/physics.js'; import { CarModel } from '../car/carmodel.js'; import { CAR, CARS } from '../car/specs.js'; import { Interp, F } from './net.js'; import { clamp } from '../core/noise.js'; import { Crush } from '../car/crush.js';
+const dims = new Map(); export function dim(spec) { if (!dims.has(spec.id)) { const s = new CarSim(spec, null); dims.set(spec.id, { cgh: s.cgh, z: (s.b - s.a) / 2, m: s.m, co: s.co }); } return dims.get(spec.id); }
 export class Car {
   constructor(game, kind, cfg, o = {}) { this.game = game; this.kind = kind; this.spec = CAR[cfg.id] || CAR.gt; this.cfg = cfg; this.name = o.name || ''; this.id = o.id; this.slot = o.slot || 0; this.up = o.up || {}; this.d = dim(this.spec); this.model = new CarModel(this.spec, cfg, { cockpit: kind === 'player' }); game.scene.add(this.model.group); this.pos = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.flags = 0; this.prog = 0; this.steer = 0; this.rpm = .1; this.gear = 1; this.vis = true; this.off = new THREE.Vector3(); this.pp = [0, 0, 0]; this.pq = [0, 0, 0, 1];
-    if (kind !== 'remote') { this.sim = new CarSim(this.spec, game.ground, this.up); this.sim.wh.forEach((h, i) => { h.tw = ((i < 2 ? this.spec.tyreF : null) || this.spec.tyre)[0] / 2300; }); this.acc = 0; } else { this.net = new Interp(); this.model.group.visible = false; } }
+    if (kind !== 'remote') { this.sim = new CarSim(this.spec, game.ground, this.up); this.sim.wh.forEach((h, i) => { h.tw = ((i < 2 ? this.spec.tyreF : null) || this.spec.tyre)[0] / 2300; }); this.acc = 0; } else { this.net = new Interp(); this.nc = new Crush(this.spec); this.model.group.visible = false; } }
   get key() { return (this.id ?? 'me') + ':' + this.slot; }
+  get crush() { return this.sim ? this.sim.crush : this.nc; }
   hold() { const s = this.sim; this.pp = [...s.pos]; this.pq = [...s.q]; }
   // 将物理 / 网络姿态写入模型；a = 固定步长插值系数
   render(a, dt) {
@@ -14,7 +15,7 @@ export class Car {
     M.group.visible = this.vis && !this.hidden; M.group.quaternion.copy(this.q); this.off.set(0, -this.d.cgh, this.d.z).applyQuaternion(this.q); M.group.position.copy(this.pos).add(this.off); const L = this.flags; M.lights(L & F.head ? 1 : 0, L & F.brake ? 1 : 0, L & F.rev ? 1 : 0); M.lod(this.game.camera.position.distanceTo(this.pos));
   }
   fwd(o = new THREE.Vector3()) { return o.set(0, 0, -1).applyQuaternion(this.q); }
-  body() { const f = this._f ||= new THREE.Vector3(); this.fwd(f); const l = Math.hypot(f.x, f.z) || 1; return { x: this.pos.x, y: this.pos.y, z: this.pos.z, fx: f.x / l, fz: f.z / l, hw: this.spec.W / 2, hl: this.spec.L / 2, vx: this.v.x, vz: this.v.z, m: this.d.m, v: Math.hypot(this.v.x, this.v.z) }; }
+  body() { const f = this._f ||= new THREE.Vector3(); this.fwd(f); const l = Math.hypot(f.x, f.z) || 1; return { x: this.pos.x, y: this.pos.y, z: this.pos.z, fx: f.x / l, fz: f.z / l, hw: this.spec.W / 2, hl: this.spec.L / 2, vx: this.v.x, vz: this.v.z, m: this.d.m, co: this.d.co, cr: this.crush, v: Math.hypot(this.v.x, this.v.z) }; }
   state(t) { const s = this.sim; return { slot: this.slot, flags: this.flags, steer: this.steer, rpm: this.rpm, t, p: s.pos, q: s.q, v: s.v, w: s.w, car: CARS.indexOf(this.spec), gear: s.gear, paint: this.paint || 0, prog: this.prog }; }
   dispose() { this.model.dispose(); }
 }

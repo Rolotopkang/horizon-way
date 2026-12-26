@@ -8,8 +8,17 @@ const num = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) 
 export const newCode = () => Array.from({ length: 5 }, () => ABC[Math.random() * ABC.length | 0]).join('');
 const send = (c, o) => { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(o)); };
 const cast = (r, o, ex) => { const m = JSON.stringify(o); for (const c of r.players) if (c !== ex && c.ws.readyState === 1) c.ws.send(m); };
-const pub = (c) => ({ id: c.id, name: c.name, car: c.car, lvl: c.lvl }), envNow = (r) => ({ ...r.env });
+const pub = (c) => ({ id: c.id, name: c.name, car: c.car, lvl: c.lvl, dmg: c.dmg }), envNow = (r) => ({ ...r.env });
 const sanitizeCar = (o) => { o = o && typeof o === 'object' ? o : {}; return { id: clean(o.id, 16) || 'gt', c: num(o.c, 0, 0xffffff, 0xd8232a) | 0, c2: num(o.c2, 0, 0xffffff, 0x111111) | 0, f: num(o.f, 0, 3, 0) | 0, rim: num(o.rim, 0, 9, 0) | 0, livery: num(o.livery, 0, 9, 0) | 0, plate: clean(o.plate, 8) }; };
+
+// 破坏同步：车损是定长 base64；场景事件为 ['p'|'l'|'t', 编号, vx, vz] 或 ['r', 路, 侧, 段, 9 个位移]
+const FX_KEEP = 180e3, FX_MAX = 240, int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+const fxKey = (e) => {
+  if (!Array.isArray(e)) return null;
+  if (e[0] === 'r') return e.length === 13 && int(e[1], 0, 4095) && int(e[2], 1, 2) && int(e[3], 0, 65535) && e.slice(4).every((v) => int(v, 0, 255)) ? `r${e[1]},${e[2]},${e[3]}` : null;
+  return (e[0] === 'p' || e[0] === 'l' || e[0] === 't') && e.length === 4 && int(e[1], 0, 4e6) && int(e[2], -99, 99) && int(e[3], -99, 99) ? e[0] + e[1] : null;
+};
+const fxNow = (r) => { const t = now() - FX_KEEP, o = []; for (const [k, v] of r.fx) if (v[0] < t) r.fx.delete(k); else o.push(v[1]); return o; };
 
 export class Lobby {
   // single：玩家直连模式，只有这一个房间号，且只有房主自己的连接能创建；grace：首位真人冲线后的宽限时间下限
@@ -19,7 +28,7 @@ export class Lobby {
     return this;
   }
   connect(ws, owner = true) {
-    const c = { id: this.nextId++, ws, owner, name: '', car: sanitizeCar(), lvl: 1, room: null, state: null, budget: 200 }; this.clients.add(c);
+    const c = { id: this.nextId++, ws, owner, name: '', car: sanitizeCar(), lvl: 1, dmg: {}, room: null, state: null, budget: 200 }; this.clients.add(c);
     return {
       message: (d) => {
         if (--c.budget < 0) return;
@@ -50,7 +59,7 @@ export class Lobby {
   // ---------- 房间 ----------
   make(isPublic) {
     let c = this.single; if (!c) do c = newCode(); while (this.rooms.has(c));
-    const r = { code: c, public: isPublic, players: [], host: null, race: null, env: { tod0: 9.5, t0: now(), rate: 24 / (40 * 60), weather: 'clear', season: 'summer', auto: true }, nextWeather: now() + 5 * 60e3 };
+    const r = { code: c, public: isPublic, players: [], host: null, race: null, fx: new Map(), env: { tod0: 9.5, t0: now(), rate: 24 / (40 * 60), weather: 'clear', season: 'summer', auto: true }, nextWeather: now() + 5 * 60e3 };
     this.rooms.set(r.code, r); return r;
   }
   rename(code) { const r = this.rooms.get(this.single); this.single = code; if (!r) return; this.rooms.delete(r.code); r.code = code; this.rooms.set(code, r); cast(r, { t: 'code', code }); }
@@ -65,7 +74,7 @@ export class Lobby {
   join(c, r) {
     if (c.room === r) { send(c, { t: 'err', m: '你已经在这个房间里了' }); return; } if (r.players.length >= MAX_PLAYERS) { send(c, { t: 'err', m: '房间已满（最多 8 人）' }); return; }
     this.leave(c); c.room = r; r.players.push(c); if (!r.host) r.host = c;
-    send(c, { t: 'room', code: r.code, public: r.public, host: r.host.id, you: c.id, players: r.players.map(pub), env: envNow(r), now: now(), race: r.race && r.race.state === 'running' ? { id: r.race.id } : null });
+    send(c, { t: 'room', code: r.code, public: r.public, host: r.host.id, you: c.id, players: r.players.map(pub), env: envNow(r), now: now(), fx: fxNow(r), race: r.race && r.race.state === 'running' ? { id: r.race.id } : null });
     cast(r, { t: 'join', p: pub(c), host: r.host.id }, c);
   }
   // ---------- 赛事 ----------
@@ -76,7 +85,7 @@ export class Lobby {
     if (!ids.length) return this.cancelRace(r, '无人参加');
     // 随机发车位，AI 排在前面让玩家有超车乐趣
     for (let i = ids.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[ids[i], ids[j]] = [ids[j], ids[i]]; }
-    R.state = 'running'; R.startAt = now() + 7000; R.racers = ids.map((id) => ({ id, time: null }));
+    for (const p of r.players) p.dmg = {}; R.state = 'running'; R.startAt = now() + 7000; R.racers = ids.map((id) => ({ id, time: null }));
     cast(r, { t: 'race.start', id: R.id, race: R.race, laps: R.laps, ai: R.ai, diff: R.diff, by: R.by, grid: ids, startAt: R.startAt, now: now() });
     R.timer = setTimeout(() => this.endRace(r), 25 * 60e3);
   }
@@ -99,6 +108,15 @@ const H = {
   ping(c, m) { send(c, { t: 'pong', c: m.c, s: now() }); },
   chat(c, m) { const s = clean(m.m, 80); if (s && c.room) cast(c.room, { t: 'chat', id: c.id, name: c.name, m: s }); },
   car(c, m) { c.car = sanitizeCar(m.car); c.lvl = num(m.lvl, 1, 999, c.lvl) | 0; if (c.room) cast(c.room, { t: 'car', id: c.id, car: c.car, lvl: c.lvl }, c); },
+  dmg(c, m) {
+    if (!c.room || !int(m.s, 0, 7) || typeof m.d !== 'string' || m.d.length > 160 || !/^[A-Za-z0-9+/=]*$/.test(m.d)) return;
+    if (m.d) c.dmg[m.s] = m.d; else delete c.dmg[m.s]; cast(c.room, { t: 'dmg', id: c.id, s: m.s, d: m.d }, c);
+  },
+  fx(c, m) {
+    const r = c.room; if (!r || !Array.isArray(m.e)) return; const e = [], t = now();
+    for (const q of m.e.slice(0, 12)) { const k = fxKey(q); if (!k) continue; r.fx.delete(k); r.fx.set(k, [t, q]); e.push(q); }
+    while (r.fx.size > FX_MAX) r.fx.delete(r.fx.keys().next().value); if (e.length) cast(r, { t: 'fx', e }, c);
+  },
   env(c, m) {
     const r = c.room; if (!r) return; if (r.host !== c) return send(c, { t: 'err', m: '只有房主可以调整世界环境' });
     applyEnv(r.env, m); if (WEATHERS.includes(m.weather)) r.nextWeather = now() + 8 * 60e3;

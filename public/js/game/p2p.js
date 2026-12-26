@@ -1,7 +1,7 @@
 // 玩家直连：没有服务器时，房主的浏览器就是服务器。房间号经 PeerJS 公共配对服务互相找到，之后数据走 WebRTC 直连。
 // P2PSocket 与 WebSocket 同形，Net 不需要区分。进房前由本地应答；创建房间时启动本机 Worker，加入时连到房主。
 import { newCode, STATE } from './lobby.js';
-const PREFIX = 'horizonway-1-'; // 联机协议或世界生成有不兼容改动时加一，避免新旧版本互连
+const PREFIX = 'horizonway-2-'; // 联机协议或世界生成有不兼容改动时加一，避免新旧版本互连
 const SLOTS = ['OPENA', 'OPENB', 'OPENC', 'OPEND', 'OPENE', 'OPENF']; // 公开房间的固定房间号；随机房间号不含字母 O，不会相撞
 const config = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun.miwifi.com:3478'] }] };
 const MAX_LINKS = 10, BYE = '{"t":"bye"}', wait = (ms) => new Promise((r) => setTimeout(r, ms));

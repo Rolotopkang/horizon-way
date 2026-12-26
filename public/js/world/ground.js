@@ -1,6 +1,7 @@
 // 物理世界查询：地面高度 / 法线 / 材质、护栏、静态碰撞体。纯 JS，浏览器与 Node 测试共用
 import { HALF, CELL, GN, GV, SIZE, LAKE_Y, LAKE, POND, POND_Y } from './layout.js';
 import { clamp, lerp, smooth, sat, polyDist } from '../core/noise.js';
+import { Rails } from './rails.js';
 
 export const SURF = { asphalt: 0, dirt: 1, grass: 2, sand: 3, rock: 4, snow: 5, pave: 6 };
 // 抓地系数、滚阻、颠簸幅度（米）
@@ -21,7 +22,7 @@ export class Ground {
         for (let u = x0; u <= x1; u++) for (let v = z0; v <= z1; v++) if (u >= 0 && v >= 0 && u < RN && v < RN) push(v * RN + u, ri * 65536 + i);
       }
     });
-    this.cells = new Map(); for (const [k, v] of cells) this.cells.set(k, Int32Array.from(v));
+    this.rails = new Rails(W.roads); this.cells = new Map(); for (const [k, v] of cells) this.cells.set(k, Int32Array.from(v));
     // 街区人行道
     this.blk = new Map(); W.blocks.forEach((b) => { b.ca = Math.cos(b.rot); b.sa = Math.sin(b.rot); this.insert(this.blk, b, b.x, b.z, Math.hypot(b.w, b.d) / 2); });
     this.col = new Map(); this.colliders = []; for (const b of W.buildings) this.addBox(b.x, b.z, b.w, b.d, b.rot, b.y - 2, b.h + 2);

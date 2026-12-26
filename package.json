@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node tools/test-physics.mjs && node tools/test-server.mjs",
+    "test": "node tools/test-physics.mjs && node tools/test-drive.mjs && node tools/test-crash.mjs && node tools/test-server.mjs",
     "build:pages": "node tools/build-pages.mjs",
     "test:p2p": "node tools/build-pages.mjs && node tools/test-p2p.mjs"
   },

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G, hook, HASH } from '../core/shared.js';
 import { HALF } from './layout.js';
+import { clamp } from '../core/noise.js';
 
 const KIND = { highway: 0, avenue: 1, road: 2, mountain: 2, street: 3, dirt: 4 };
 const ROAD_FS = /* glsl */`
@@ -167,25 +168,42 @@ export class Roads {
   }
   rails() {
     const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a4, metalness: .75, roughness: .42, side: THREE.DoubleSide }), posts = [];
-    const buckets = new Map(), PF = [[0, .42], [.045, .5], [0, .58], [.045, .66], [0, .74]]; // W 型波形梁
+    const buckets = new Map(), PF = this.PF = [[0, .42], [.045, .5], [0, .58], [.045, .66], [0, .74]], RL = this.ground.rails; this.railRef = new Map(); this.postAt = new Map(); this.railMat = metal; this.patch = new Map(); // W 型波形梁
+    const seg = (b, r, sd, i) => this.railRef.set(RL.key(r.ri, sd, i), { b, at: b.idx.length });
     for (const r of this.W.roads) if (!r.grid) for (const sd of [1, 2]) {
       const s = sd === 1 ? -1 : 1, n = r.n; let run = null;
       for (let i = 0; i <= n; i++) {
         const on = i < n && r.rail[i] & sd; if (!on) { run = null; continue; }
         const f = this.frame(r, i), off = r.hw + .55, x = f.x + f.nx * off * s, z = f.z + f.nz * off * s, y = f.y - (r.bridge[i] ? 0 : .12), key = Math.floor((x + HALF) / 700) + ',' + Math.floor((z + HALF) / 700) + r.id + sd;
         let b = buckets.get(key); if (!b) buckets.set(key, b = { pos: [], nor: [], idx: [] }); const v0 = b.pos.length / 3; for (const [o, h] of PF) b.pos.push(x - f.nx * s * o, y + h, z - f.nz * s * o);
-        if (run && run.b === b) for (let c = 0; c < PF.length - 1; c++) { const a = run.v + c, d = v0 + c; b.idx.push(a, d, a + 1, a + 1, d, d + 1); } else if (run) { const v1 = b.pos.length / 3; b.pos.push(...run.pts); for (let c = 0; c < PF.length - 1; c++) { const a = v1 + c, d = v0 + c; b.idx.push(a, d, a + 1, a + 1, d, d + 1); } }
-        run = { b, v: v0, pts: b.pos.slice(v0 * 3, (v0 + PF.length) * 3) }; posts.push(x + f.nx * s * .07, y - .5, z + f.nz * s * .07, Math.atan2(f.tx, f.tz));
+        if (run) seg(b, r, sd, i - 1); if (run && run.b === b) for (let c = 0; c < PF.length - 1; c++) { const a = run.v + c, d = v0 + c; b.idx.push(a, d, a + 1, a + 1, d, d + 1); } else if (run) { const v1 = b.pos.length / 3; b.pos.push(...run.pts); for (let c = 0; c < PF.length - 1; c++) { const a = v1 + c, d = v0 + c; b.idx.push(a, d, a + 1, a + 1, d, d + 1); } }
+        run = { b, v: v0, pts: b.pos.slice(v0 * 3, (v0 + PF.length) * 3) }; this.postAt.set(RL.key(r.ri, sd, i), posts.length / 4); posts.push(x + f.nx * s * .07, y - .5, z + f.nz * s * .07, Math.atan2(f.tx, f.tz));
       }
     }
-    for (const b of buckets.values()) if (b.idx.length) this.addMesh(b, metal, true);
-    this.scatter(new THREE.BoxGeometry(.11, 1.25, .13).translate(0, .62, 0), new THREE.MeshStandardMaterial({ color: 0x84898c, metalness: .7, roughness: .5 }), posts, 4, 260);
+    for (const b of buckets.values()) if (b.idx.length) b.mesh = this.addMesh(b, metal, true);
+    this.postPos = posts; this.postRef = this.scatter(new THREE.BoxGeometry(.11, 1.25, .13).translate(0, .62, 0), new THREE.MeshStandardMaterial({ color: 0x84898c, metalness: .7, roughness: .5 }), posts, 4, 260);
   }
+  // 把被撞过的护栏段换成细分网格；修复后还原
+  syncRails() {
+    const RL = this.ground.rails; if (!RL.dirty.size) return; const M = this._m ||= new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), ax = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
+    for (const s of RL.dirty) {
+      const r = this.W.roads[s.ri], ref = this.railRef.get(s.k), sg = s.sd === 1 ? -1 : 1, i1 = (s.i + 1) % r.n; if (ref?.b.mesh) { const ix = ref.b.mesh.geometry.index; if (s.gone) { if (ref.keep) ix.array.set(ref.keep, ref.at); ref.keep = null; } else if (!ref.keep) { ref.keep = ix.array.slice(ref.at, ref.at + 24); ix.array.fill(ix.array[ref.at], ref.at, ref.at + 24); } ix.addUpdateRange(ref.at, 24); ix.needsUpdate = true; }
+      this.patch.get(s.k)?.removeFromParent(); this.patch.get(s.k)?.geometry.dispose(); this.patch.delete(s.k);
+      const a = this.frame(r, s.i), c = this.frame(r, i1), off = r.hw + .55, N = s.d.length - 1, C = this.PF.length; if (!s.gone) {
+        const b = { pos: [], nor: [], idx: [] }; for (let e = 0; e <= N; e++) { const t = e / N, torn = s.d[e] > 8, d = torn ? 1.05 : s.d[e], L = (k) => a[k] + (c[k] - a[k]) * t, w = Math.sin((s.i * 8 + e) * 2.4) * .06 * Math.min(1, Math.abs(d) * 2), o0 = (off + d) * sg, x = L('x') + L('nx') * o0, z = L('z') + L('nz') * o0, y = L('y') - (r.bridge[s.i] ? 0 : .12) - Math.abs(d) * .16; this.PF.forEach(([o, h], k) => { const f = (o + w * (k - 2) * .5) * sg, sag = torn ? (k - 2) * .05 : 0; b.pos.push(x - L('nx') * (f + sag), y + .58 + (h - .58) * (1 - Math.min(.35, Math.abs(d) * .35)), z - L('nz') * (f + sag)); }); if (e && !(torn && s.d[e - 1] > 8)) for (let k = 0; k < C - 1; k++) { const p = (e - 1) * C + k, n = e * C + k; b.idx.push(p, n, p + 1, p + 1, n, n + 1); } }
+        if (b.idx.length) this.patch.set(s.k, this.addMesh(b, this.railMat, true)); }
+      for (const [i, e, j] of [[s.i, 0, s.i - 1], [i1, N, i1]]) { const k = this.postAt.get(RL.key(s.ri, s.sd, i)); if (k === undefined) continue; const nb = RL.m.get(RL.key(s.ri, s.sd, j)), d = [s.gone ? 0 : s.d[e], nb ? nb.d[e ? 0 : N] : 0].reduce((x, y) => (Math.abs(y) > Math.abs(x) ? y : x)), [m, u] = this.postRef[k], P = this.postPos, f = this.frame(r, i), ang = d > 8 ? 1.42 : clamp(Math.atan2(d, .6), -1.2, 1.2); q.setFromAxisAngle(ax.set(f.tx, 0, f.tz), sg * ang); q2.setFromAxisAngle(ax.set(0, 1, 0), P[k * 4 + 3]); m.setMatrixAt(u, M.compose(pv.set(P[k * 4], P[k * 4 + 1] + (Math.abs(ang) > 1.3 ? .42 : 0), P[k * 4 + 2]), q.multiply(q2), one)); m.instanceMatrix.needsUpdate = true; }
+    }
+    RL.dirty.clear();
+  }
+  // 路灯：隐藏 / 恢复灯杆、灯头与地面光斑
+  setLamp(k, on) { const M = this._m ||= new THREE.Matrix4(), A = this.lampPos; for (const [ref, n] of this.lampRef) { const [m, j] = ref[k]; if (!on) M.makeScale(0, 0, 0); else if (n) M.makeRotationY(A[k * 5 + 3]).scale(new THREE.Vector3().setScalar(A[k * 5 + 4])).setPosition(A[k * 5], A[k * 5 + 1], A[k * 5 + 2]); else M.makeTranslation(this.poolPos[k * 3], this.poolPos[k * 3 + 1], this.poolPos[k * 3 + 2]); m.setMatrixAt(j, M); m.instanceMatrix.needsUpdate = true; } }
   // 静态小物件：按格子分批 InstancedMesh，带距离裁剪
   scatter(geo, mat, arr, st, dist, cast = false, cell = 400) {
     const by = new Map(); for (let i = 0; i < arr.length; i += st) { const k = Math.floor((arr[i] + HALF) / cell) + ',' + Math.floor((arr[i + 2] + HALF) / cell); let c = by.get(k); if (!c) by.set(k, c = []); c.push(i); }
-    this.props ||= []; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
-    for (const l of by.values()) { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((i, j) => { q.setFromAxisAngle(Y, arr[i + 3] || 0); const s = st > 4 ? arr[i + 4] : 1; m.setMatrixAt(j, M.compose(p.set(arr[i], arr[i + 1], arr[i + 2]), q, sc.setScalar(s))); }); m.computeBoundingSphere(); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.props.push({ m, c: m.boundingSphere.center, d: dist + m.boundingSphere.radius }); }
+    this.props ||= []; const ref = []; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+    for (const l of by.values()) { const m = new THREE.InstancedMesh(geo, mat, l.length); l.forEach((i, j) => { q.setFromAxisAngle(Y, arr[i + 3] || 0); const s = st > 4 ? arr[i + 4] : 1; ref[i / st] = [m, j]; m.setMatrixAt(j, M.compose(p.set(arr[i], arr[i + 1], arr[i + 2]), q, sc.setScalar(s))); }); m.computeBoundingSphere(); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.props.push({ m, c: m.boundingSphere.center, d: dist + m.boundingSphere.radius }); }
+    return ref;
   }
   bridges() {
     const conc = new THREE.MeshStandardMaterial({ color: 0x8f8c85, roughness: .9 }), b = { pos: [], nor: [], idx: [] }, box = [];
@@ -219,14 +237,14 @@ export class Roads {
       for (let i = st >> 1, k = 0; i < r.n - 2; i += st, k++) { if (r.nd[i] < 5) continue; if (r.type === 'highway' || r.type === 'avenue') { put(r, i, 1); put(r, i, -1); } else put(r, i, k & 1 ? 1 : -1); }
     }
     const g = [new THREE.CylinderGeometry(.06, .11, 9, 7).translate(0, 4.5, 0), new THREE.CylinderGeometry(.045, .055, 2.7, 6).rotateX(Math.PI / 2 - .12).translate(0, 9.1, 1.3)]; const pole = mergeBoxes(g), head = new THREE.BoxGeometry(.28, .1, .8).translate(0, 9.25, 2.75);
-    this.scatter(pole, new THREE.MeshStandardMaterial({ color: 0x5b6166, metalness: .6, roughness: .5 }), A, 5, 520, false);
-    this.lampMat = new THREE.MeshStandardMaterial({ color: 0x33363a, emissive: 0xffd9a0, emissiveIntensity: 0 }); this.scatter(head, this.lampMat, A, 5, 1500);
+    this.poleMat = new THREE.MeshStandardMaterial({ color: 0x5b6166, metalness: .6, roughness: .5 }); this.lampGeo = [pole, head]; const R0 = this.scatter(pole, this.poleMat, A, 5, 520, false);
+    this.lampMat = new THREE.MeshStandardMaterial({ color: 0x33363a, emissive: 0xffd9a0, emissiveIntensity: 0 }); const R1 = this.scatter(head, this.lampMat, A, 5, 1500);
     // 夜间地面光斑（叠加贴花）
     this.poolMat = new THREE.ShaderMaterial({ uniforms: { ...G }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -140, vertexShader: 'varying vec2 vUv; varying float vD; void main(){ vUv = uv * 2. - 1.; vec4 p = modelViewMatrix * instanceMatrix * vec4( position, 1. ); vD = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec2 vUv; varying float vD; uniform float uNight, uWet; void main(){ float r = length( vUv ); float a = pow( max( 0., 1. - r ), 1.7 ) * uNight * exp( -vD * .0011 ); gl_FragColor = vec4( vec3( 1., .74, .42 ) * a * .2 * ( 1. + uWet * .5 ), 1. ); }' });
-    const pa = []; for (let i = 0; i < pool.length; i += 3) pa.push(pool[i], pool[i + 1], pool[i + 2], 0); const n0 = this.props.length; this.scatter(new THREE.PlaneGeometry(25, 25).rotateX(-Math.PI / 2), this.poolMat, pa, 4, 900); this.pools = this.props.slice(n0); for (const p of this.pools) { p.m.renderOrder = 1; p.m.receiveShadow = false; }
-    this.lampPos = A;
+    const pa = []; for (let i = 0; i < pool.length; i += 3) pa.push(pool[i], pool[i + 1], pool[i + 2], 0); const n0 = this.props.length; this.poolPos = pool; const R2 = this.scatter(new THREE.PlaneGeometry(25, 25).rotateX(-Math.PI / 2), this.poolMat, pa, 4, 900); this.pools = this.props.slice(n0); for (const p of this.pools) { p.m.renderOrder = 1; p.m.receiveShadow = false; }
+    this.lampPos = A; this.lampRef = [[R0, 1], [R1, 1], [R2, 0]];
   }
-  update(cam, night) { for (const p of this.props) p.m.visible = Math.hypot(p.c.x - cam.x, p.c.z - cam.z) < p.d; if (night < .02) for (const p of this.pools) p.m.visible = false; this.lampMat.emissiveIntensity = night * 7; }
+  update(cam, night) { this.syncRails(); for (const p of this.props) p.m.visible = Math.hypot(p.c.x - cam.x, p.c.z - cam.z) < p.d; if (night < .02) for (const p of this.pools) p.m.visible = false; this.lampMat.emissiveIntensity = night * 7; }
 }
 export function mergeBoxes(list) { // 合并 BufferGeometry（position/normal/uv）
   if (!list.length) return null; let n = 0, m = 0; for (const g of list) { n += g.attributes.position.count; m += g.index ? g.index.count : g.attributes.position.count; }

@@ -164,6 +164,13 @@ float hT( vec2 p ) { vec2 g = clamp( ( p + ${HALF.toFixed(1)} ) / ${CELL.toFixed
     this.scrub(cam, cnt, M, q, Y, p, s);
     this.near.forEach((im, t) => { im.count = cnt[t]; im.instanceMatrix.needsUpdate = true; im.geometry.attributes.aR.needsUpdate = true; });
   }
+  // 树被撞倒 / 重新长出：缩放置零即可同时隐藏近景网格、远景公告板与阴影
+  setTree(e, t, s) {
+    const T = this.W.trees, X = this.W.treeIdx, ci = Math.floor((T[e * 4 + 2] + HALF) / TC) * TN + Math.floor((T[e * 4] + HALF) / TC), o = X[(ci * TYPES + t) * 2]; T[e * 4 + 3] = s; this.last.set(1e9, 0, 0);
+    const m = this.cells.get(ci)?.m.find((q) => q.userData.t === t); if (m) { const a = m.geometry.attributes.iT; a.array[(e - o) * 4 + 3] = s; a.addUpdateRange((e - o) * 4, 4); a.needsUpdate = true; }
+  }
+  // 正在倒下的树：每种树一个小容量实例网格，由破坏系统逐帧写入姿态
+  fallers(t, cap = 10) { this.fl ||= []; if (this.fl[t]) return this.fl[t]; const g = this.geos[t].clone(); g.setAttribute('aR', new THREE.InstancedBufferAttribute(new Float32Array(cap).fill(.4), 1)); const m = new THREE.InstancedMesh(g, this.near[t].material, cap); m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.group.add(m); return this.fl[t] = m; }
   // 供物理：附近树干
   trunks(x, z, r, out) { out.length = 0; const T = this.W.trees, X = this.W.treeIdx; for (let j = Math.floor((z - r + HALF) / TC); j <= Math.floor((z + r + HALF) / TC); j++) for (let i = Math.floor((x - r + HALF) / TC); i <= Math.floor((x + r + HALF) / TC); i++) { if (i < 0 || j < 0 || i >= TN || j >= TN) continue; const ci = j * TN + i; for (let t = 0; t < 3; t++) { const o = X[(ci * TYPES + t) * 2], n = X[(ci * TYPES + t) * 2 + 1]; for (let e = o; e < o + n; e++) { const dx = T[e * 4] - x, dz = T[e * 4 + 2] - z; if (dx * dx + dz * dz < r * r) out.push(T[e * 4], T[e * 4 + 1], T[e * 4 + 2], TREE[t].r * T[e * 4 + 3]); } } } return out; }
 }
