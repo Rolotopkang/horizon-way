@@ -207,3 +207,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 @media(max-width:900px){.sunBar{top:3vh}.home .sunChoices button{padding:6px 8px}.home .hb button{padding-left:14px}}
 @media(max-aspect-ratio:5/6){.home{justify-content:flex-end;padding:0 5vw 4vh;gap:14px;background:linear-gradient(0deg,#070f1cdf,transparent 65%)}.home .ft{display:none}.home .hb{width:95%}.home .hb button{padding:8px 14px;gap:13px}.home .logo{position:absolute;top:12vh}.home .sunBar{top:3vh;right:5vw}.home .hb span{display:none}}
 
+/* 车损面板 */
+#hud .h-dmg{position:absolute;right:calc(var(--hl-x) + var(--hl-dial) + 14px);bottom:calc(var(--hl-y) + 6px);display:flex;align-items:flex-end;gap:10px;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;font-family:var(--hl-type);color:#fff;text-shadow:0 1px 3px #000a;pointer-events:none;flex-direction:row-reverse;text-align:right}
+#hud .h-dmg.on{opacity:1;transform:none}
+#hud .h-dmg svg{width:calc(var(--hl-dial)*.27);height:auto;filter:drop-shadow(0 1px 3px #000a)}
+#hud .h-dmg svg path,#hud .h-dmg svg rect{fill:#ffffff30;stroke:#ffffff80;stroke-width:.7;transition:fill .2s}
+#hud .h-dmg b{display:block;font-size:calc(var(--hl-dial)*.068);letter-spacing:.04em}
+#hud .h-dmg span{display:block;font-size:calc(var(--hl-dial)*.054);color:#ffffffc4;white-space:nowrap;margin-top:2px}
+#hud .h-dmg i{display:block;height:3px;background:#ffffff26;margin-top:6px;border-radius:2px;overflow:hidden}
+#hud .h-dmg u{display:block;height:100%;width:0;background:var(--hl-aqua);transition:width .2s linear}
+@media(max-width:760px){#hud .h-dmg div{display:none}}

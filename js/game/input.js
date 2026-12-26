@@ -1,14 +1,14 @@
 // 键盘 + 手柄输入
 import { clamp } from '../core/noise.js';
 export const KEYS = { KeyW: 'thr', ArrowUp: 'thr', KeyS: 'brk', ArrowDown: 'brk', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro' };
-export const ACTIONS = { KeyC: 'camera', KeyR: 'reset', KeyM: 'map', Escape: 'menu', KeyH: 'horn', KeyL: 'lights', KeyP: 'photo', KeyT: 'chat', Enter: 'accept', KeyE: 'up', KeyQ: 'down', KeyX: 'accept2', KeyB: 'look', Tab: 'players' };
+export const ACTIONS = { KeyC: 'camera', KeyR: 'reset', KeyF: 'fix', KeyM: 'map', Escape: 'menu', KeyH: 'horn', KeyL: 'lights', KeyP: 'photo', KeyT: 'chat', Enter: 'accept', KeyE: 'up', KeyQ: 'down', KeyX: 'accept2', KeyB: 'look', Tab: 'players' };
 export class Input {
   constructor() {
     this.k = {}; this.steer = 0; this.thr = 0; this.brk = 0; this.cb = null; this.enabled = true; this.pad = null; this.padPrev = []; this.look = [0, 0]; this.hornOn = false; this.back = false;
-    addEventListener('keydown', (e) => { if (e.target.matches?.('input,textarea')) return; const a = ACTIONS[e.code]; if (KEYS[e.code] || a || e.code === 'Tab') { if (!e.ctrlKey && !e.metaKey) e.preventDefault(); } if (e.repeat) return; if (KEYS[e.code]) this.k[KEYS[e.code]] = 1; if (a === 'horn') this.hornOn = true; if (a === 'look') this.back = true; if (a) this.cb?.(a, e); });
+    addEventListener('keydown', (e) => { if (e.target.matches?.('input,textarea')) return; const a = ACTIONS[e.code]; if (KEYS[e.code] || a || e.code === 'Tab') { if (!e.ctrlKey && !e.metaKey) e.preventDefault(); } if (KEYS[e.code]) this.k[KEYS[e.code]] = 1; /* 开关菜单会清空按键，一直按着时靠重复事件恢复 */ if (e.repeat) return; if (a === 'horn') this.hornOn = true; if (a === 'look') this.back = true; if (a) this.cb?.(a, e); });
     addEventListener('keyup', (e) => { if (KEYS[e.code]) this.k[KEYS[e.code]] = 0; if (e.code === 'KeyH') this.hornOn = false; if (e.code === 'KeyB') this.back = false; if (e.code === 'Tab') this.cb?.('playersUp', e); }); addEventListener('blur', () => { this.k = {}; this.hornOn = false; this.back = false; });
   }
-  poll() { const g = (navigator.getGamepads?.() || []); this.pad = null; for (const p of g) if (p && p.connected && p.mapping === 'standard') { this.pad = p; break; } if (!this.pad) return; const b = this.pad.buttons.map((x) => x.pressed), pr = this.padPrev; const tap = (i, a) => { if (b[i] && !pr[i]) this.cb?.(a, { pad: 1, preventDefault() {} }); }; tap(3, 'camera'); tap(8, 'map'); tap(9, 'menu'); tap(12, 'lights'); tap(2, 'accept'); tap(5, 'up'); tap(4, 'down'); tap(13, 'reset'); this.padPrev = b; }
+  poll() { const g = (navigator.getGamepads?.() || []); this.pad = null; for (const p of g) if (p && p.connected && p.mapping === 'standard') { this.pad = p; break; } if (!this.pad) return; const b = this.pad.buttons.map((x) => x.pressed), pr = this.padPrev; const tap = (i, a) => { if (b[i] && !pr[i]) this.cb?.(a, { pad: 1, preventDefault() {} }); }; tap(3, 'camera'); tap(8, 'map'); tap(9, 'menu'); tap(12, 'lights'); tap(2, 'accept'); tap(5, 'up'); tap(4, 'down'); tap(13, 'reset'); tap(14, 'fix'); this.padPrev = b; }
   // 写入车辆控制；返回手柄/键盘最终值
   drive(sim, dt, on = true) {
     this.poll(); const k = on && this.enabled ? this.k : {}, p = on && this.enabled ? this.pad : null; const vf = sim.vf, av = Math.abs(vf); let thr = k.thr ? 1 : 0, brk = k.brk ? 1 : 0, hand = k.hand ? 1 : 0, nitro = k.nitro ? 1 : 0; const t = (k.right ? 1 : 0) - (k.left ? 1 : 0); let analog = false;
