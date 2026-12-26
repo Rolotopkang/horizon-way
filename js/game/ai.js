@@ -1,0 +1,27 @@
+// AI 车手：沿赛车线纯追踪 + 预计算速度曲线，使用与玩家完全相同的车辆物理
+import { clamp, lerp, smooth, sat } from '../core/noise.js';
+export const AI_NAMES = ['林风', '赤焰', '北辰', '雪狼', '晚舟', '青岚', '疾电', '老石', '小满', '阿澈', '云起', '九曜'];
+export class Driver {
+  constructor(sim, track, skill = .9, seed = 0) { this.sim = sim; this.skill = skill; this.seed = seed; this.assistAI(); this.setTrack(track); }
+  assistAI() { this.sim.assist = { abs: 1, tcs: 2, stab: .9, auto: 1 }; }
+  setTrack(t, cache = new Map()) { this.t = t; const s = this.sim.s, sk = this.skill; const mu = this.sim.mu * lerp(.60, .86, sk) * (s.drive === 'RWD' ? .97 : 1); const pw = s.hp * 735 / (s.mass + 75); this.v = t.speeds(mu, Math.min(9, pw / 24 + 2.2), Math.min(s.id === 'ev' ? 82 : 95, 40 + pw * .22), 9.81 * Math.min(1.05, mu) * .86, .5 * 1.2 * s.cl * s.area / (s.mass + 75) / 1); this.i = 0; this.dist = 0; this.lane = 0; this.laneT = 0; this.stuck = 0; this.rev = 0; this.resetN = 0; }
+  begin(i = 0) { this.i = i; this.dist = this.t.closed ? i * this.t.ds - (i > this.t.n / 2 ? this.t.len : 0) : i * this.t.ds; }
+  // others: [{x,z,fx,fz,v}] 需要避让的车辆
+  update(dt, others = [], boost = 1, grip = 1) {
+    const S = this.sim, t = this.t, p = S.pos, n = t.n; const pi = this.i; this.i = t.locate(p[0], p[2], pi, 30); let di = this.i - pi; if (t.closed) { if (di > n / 2) di -= n; if (di < -n / 2) di += n; } this.dist += di * t.ds; this.off = t.d; const vf = S.vf, av = Math.max(0, vf);
+    // 避让 / 超车
+    const fx = -S.R[2], fz = -S.R[8]; let want = 0, brakeFor = 99; for (const o of others) { const dx = o.x - p[0], dz = o.z - p[2], al = dx * fx + dz * fz, la = -dx * fz + dz * fx; if (al < -6 || al > 14 + av * 1.1 || Math.abs(la) > 7) continue; const rel = av - o.v; if (al > 0 && Math.abs(la) < 2.4 && (rel > -1 || al < 9)) { const side = this.sideRoom(la); want = side * 2.9; if (al < 7 + rel * .9 && Math.abs(la) < 1.7) brakeFor = Math.min(brakeFor, Math.max(2, o.v + (al - 6) * .8)); } else if (Math.abs(al) < 5.5 && Math.abs(la) < 3) want -= Math.sign(la || 1) * 1.6; }
+    this.laneT = want; this.lane += clamp(this.laneT - this.lane, -dt * 3.2, dt * 3.2);
+    const look = 5 + av * .42, k = look / t.ds, a = t.id(this.i + Math.floor(k)), b = t.id(a + 1), f = k % 1; let ox = this.lane; const lim = Math.max(.4, t.hw[a] - 1.5), base = t.off[a]; ox = clamp(base + ox, -lim, lim) - base; let X = lerp(t.lx[a], t.lx[b], f) - t.tz[a] * ox, Z = lerp(t.lz[a], t.lz[b], f) + t.tx[a] * ox; if (!t.closed && a >= n - 1) { X += t.tx[n - 1] * 20; Z += t.tz[n - 1] * 20; }
+    const dx = X - p[0], dz = Z - p[2], al = dx * fx + dz * fz, la = -dx * fz + dz * fx, L2 = al * al + la * la; const wb = S.s.wb; const b0 = av > 5 ? clamp(Math.atan2(S.vs, av), -.14, .14) : 0; this.be = (this.be || 0) + (b0 - (this.be || 0)) * Math.min(1, dt * 5); const be = this.be * .6, ang = Math.atan2(la, al) - be; let del = Math.atan(2 * wb * Math.sin(ang) / Math.sqrt(L2)); if (al < 0) del = Math.sign(la || 1) * .6; const need = Math.atan(wb * S.mu * 9.81 * 1.05 / Math.max(30, vf * vf)) + .085, mx = Math.min(S.lock, need); S.in.fast = 1; const steer = clamp(del / mx * 1.08, -1, 1);
+    // 速度
+    let tv = 1e9; for (let q = 0; q <= 3; q++) tv = Math.min(tv, this.v[t.id(this.i + q)]); tv *= Math.sqrt(grip) * boost; const offT = Math.max(0, this.off - t.hw[this.i]); const er = Math.abs(t.lat - t.off[this.i] - this.lane); if (er > 1.2) tv *= 1 - Math.min(.35, (er - 1.2) * .09); if (offT > 1) tv = Math.min(tv, 16); tv = Math.min(tv, brakeFor); if (al < 0) tv = Math.min(tv, 6); const e = tv - av; let thr = clamp(e * .5 + .25, 0, 1), brk = clamp(-e * .22 - .12, 0, 1); const slipA = Math.abs(S.vs) / Math.max(4, av); if (slipA > .13) thr *= clamp(1 - (slipA - .13) * 4.5, .08, 1); if (slipA > .075) brk *= clamp(1 - (slipA - .075) * 7, .12, 1); if (av > 14) { const u = Math.min(1, vf * vf * Math.abs(t.k[this.i]) / (S.mu * (t.types[this.i] ? .56 : 1) * 9.4)), q = Math.max(.2, Math.sqrt(1 - u * u)); brk = Math.min(brk, q); if (S.s.drive === 'RWD') thr = Math.min(thr, q + .18); } /* 摩擦圆：横向占用越多，刹车与油门越轻 */ if (Math.abs(steer) > .8 && av > 12) thr *= .75;
+    // 卡住处理
+    if (this.rev > 0) { this.rev -= dt; S.wantRev = true; S.in.thr = .7; S.in.brk = 0; S.in.steer = -steer; S.in.hand = 0; if (this.rev <= 0) { S.wantRev = false; } return; }
+    if (this.go && Math.abs(vf) < 1.6 && tv > 3) { this.stuck += dt; if (this.stuck > 2.2) { this.stuck = 0; this.rev = 1.6; if (++this.resetN > 2) { this.resetN = 0; this.rev = 0; this.respawn(); } } } else if (av > 5) { this.stuck = 0; if (av > 14) this.resetN = 0; } if (this.go && (offT > 14 || S.R[4] < .3 && S.speed < 3 || p[1] < -.5)) { this.lost = (this.lost || 0) + dt; if (this.lost > 2.5) this.respawn(); } else this.lost = 0;
+    if (S.gear < 0 && vf < -.8) { S.wantRev = false; S.in.thr = 0; S.in.brk = 1; S.in.steer = steer; S.in.hand = 0; S.in.nitro = 0; return; } // 倒车脱困后先刹停再挂前进挡
+    S.wantRev = false; S.in.thr = this.go ? thr : 0; S.in.brk = this.go ? brk : 1; S.in.steer = steer; S.in.hand = this.go ? 0 : 1; S.in.nitro = this.go && this.skill > .92 && e > 12 && Math.abs(steer) < .15 && S.nitro > .35;
+  }
+  sideRoom(la) { return la > 0 ? -1 : 1; }
+  respawn() { const t = this.t, i = this.i; this.lost = 0; this.stuck = 0; this.sim.place(t.lx[i], t.lz[i], Math.atan2(-t.tx[i], -t.tz[i]), t.y[i] + 1); const v = 6; this.sim.v = [t.tx[i] * v, 0, t.tz[i] * v]; for (const h of this.sim.wh) h.w = v / h.r; this.respawned = (this.respawned || 0) + 1; }
+}
